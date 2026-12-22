@@ -16,3 +16,8 @@ app/build/
 
 # Claude Code local settings (the skills themselves live in skills/)
 .claude/
+
+# Build notes, kept local
+/CLAUDE.md
+/Shortcuts.md
+/researcher_pal.md
