@@ -22,9 +22,15 @@ arXiv's 10.48550 DOIs) and Crossref title search. An entry is "verified" only wh
 and its first author's surname is among the record's authors; lookups that fail are "not verified", never
 guessed.
 
+Rule freshness: <venue>/venue.md (and every built-in profile) starts with a dated header,
+    > **Rules for:** NeurIPS 2026 · **Checked:** 2026-09-15 · **Source:** <https://neurips.cc/Conferences/2026/CallForPapers>
+and the check WARNs (never FAILs) when the rules were checked more than 180 days ago or the paper folder's
+year (neurips2027) is later than the cycle the rules are for. --today YYYY-MM-DD overrides the date used.
+
 Prints a Markdown report. Exit code 1 if any check FAILs. Standard library only.
 """
 import argparse
+import datetime
 import difflib
 import json
 import os
@@ -296,6 +302,87 @@ def check_regenerated(paper, python=None, compare_figures=True):
            % (len(after), "" if compare_figures else " (figures rebuilt, not compared: --no-figure-compare)"))
 
 
+# ---------------------------------------------------------------- venue rules know their age
+STALE_AFTER_DAYS = 180
+HEADER_FIELD = r"\*\*%s:\*\*[ \t]*(.+?)[ \t]*(?=·|\*\*[A-Z][A-Za-z ]*:\*\*|$)"
+
+
+def parse_venue_header(text):
+    """The dated header of a venue profile or a paper's venue.md:
+
+        > **Rules for:** NeurIPS 2026 · **Checked:** 2026-09-15 · **Source:** <https://neurips.cc/...>
+
+    The three fields may share a line or sit on separate lines; the source may be a bare URL, <URL> or a
+    Markdown link. Returns {"rules_for", "cycle_year", "checked", "source"}; a field that is missing or
+    unreadable is None (never guessed)."""
+    def field(name):
+        match = re.search(HEADER_FIELD % name, text, flags=re.MULTILINE)
+        return match.group(1).strip() if match else None
+
+    rules_for, checked_text, source_text = field("Rules for"), field("Checked"), field("Source")
+    years = re.findall(r"(?<!\d)((?:19|20)\d\d)(?!\d)", rules_for or "")
+    checked = None
+    match = re.match(r"(\d{4})-(\d{2})-(\d{2})", checked_text or "")
+    if match:
+        try:
+            checked = datetime.date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        except ValueError:
+            checked = None
+    url = re.search(r"https?://[^\s<>()\]]+", source_text or "")
+    return {"rules_for": rules_for, "cycle_year": int(years[-1]) if years else None, "checked": checked,
+            "source": url.group(0).rstrip(".,;") if url else None}
+
+
+def folder_year(paper):
+    """2027 for a paper folder named neurips2027 or icml-2027; None when the name carries no year."""
+    match = re.search(r"((?:19|20)\d\d)$", Path(paper).resolve().name)
+    return int(match.group(1)) if match else None
+
+
+def check_freshness(paper, today=None, venue_file=None, max_age_days=STALE_AFTER_DAYS):
+    """WARN, never FAIL: old rules are a reason to re-read the call, not proof that the paper is wrong.
+    `today` is injectable (a datetime.date) so the result doesn't depend on when the check runs."""
+    today = today or datetime.date.today()
+    venue_file = venue_file or paper / "venue.md"
+    name = "venue rules are current"
+    if not venue_file.exists():
+        record("WARN", name, "%s not found, so the age of the rules is unknown: write it at P2 with a "
+                             "'Rules for / Checked / Source' header" % venue_file.name)
+        return
+    header = parse_venue_header(venue_file.read_text(errors="replace"))
+    missing = [label for label, key in (("Rules for", "rules_for"), ("Checked", "checked"), ("Source", "source"))
+               if header[key] is None]
+    if missing:
+        record("WARN", name, "%s has no readable %s in its header (expected '> **Rules for:** <venue> <year> · "
+                             "**Checked:** YYYY-MM-DD · **Source:** <official URL>'), so the age of the rules "
+                             "is unknown" % (venue_file.name, " / ".join("**%s:**" % m for m in missing)))
+        return
+    reread = "re-read %s and update %s" % (header["source"], venue_file.name)
+    problems = []
+    age = (today - header["checked"]).days
+    if age > max_age_days:
+        problems.append("the rules for %s were last checked on %s, %d days ago (more than %d)"
+                        % (header["rules_for"], header["checked"].isoformat(), age, max_age_days))
+    elif age < 0:
+        problems.append("the checked date %s is after today (%s)" % (header["checked"].isoformat(), today.isoformat()))
+    year = folder_year(paper)
+    if year is not None and header["cycle_year"] is not None and year > header["cycle_year"]:
+        problems.append("the folder %s is for %d but the rules are for %s: look for the %d call on the "
+                        "venue's own site" % (Path(paper).resolve().name, year, header["rules_for"], year))
+    if problems:
+        record("WARN", name, "; ".join(problems) + ". Before submitting, " + reread)
+    else:
+        record("PASS", name, "rules for %s, checked %s (%d days ago) against %s"
+               % (header["rules_for"], header["checked"].isoformat(), age, header["source"]))
+
+
+def parse_date(text):
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected YYYY-MM-DD, got %r" % text)
+
+
 # ---------------------------------------------------------------- citations
 def parse_bib(text):
     entries = []
@@ -523,12 +610,17 @@ def main():
     parser.add_argument("--citations-only", action="store_true", help="only verify the .bib file")
     parser.add_argument("--bib", type=Path, help="bib file to verify (default: <paper>/refs.bib)")
     parser.add_argument("--citations-out", type=Path, help="where to write the verification table")
+    parser.add_argument("--venue-file", type=Path, help="the dated rules to check for staleness "
+                                                           "(default: <paper>/venue.md)")
+    parser.add_argument("--today", type=parse_date, help="YYYY-MM-DD used by the rule-freshness check "
+                                                         "(default: the real date)")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
 
     if args.citations_only:
         check_citations(args.paper, True, args.bib, args.citations_out)
     else:
+        check_freshness(args.paper, args.today, args.venue_file)
         check_log(args.build_dir or args.paper, args.main)
         check_pages(args.build_dir or args.paper, args.main, args.page_limit)
         if args.anonymous:

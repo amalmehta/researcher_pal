@@ -3,7 +3,7 @@
 # a green run there.
 #
 #   tools/checks.sh          # everything the installed tools allow
-#   tools/checks.sh --quick  # skip the paper compile and the PyTorch exercises
+#   tools/checks.sh --quick  # skip the paper compile, the PyTorch exercises and the Mac app
 #
 # PY overrides the interpreter (default python3.9 locally, python3 in CI).
 set -uo pipefail
@@ -35,6 +35,18 @@ if [ "$QUICK" != "--quick" ] && "$PY" -c "import torch" >/dev/null 2>&1; then
   step "Attention learning material" "$PY" $LEARN examples/attention-is-all-you-need --python "$PY"
 else
   step "Attention learning material (PyTorch exercises skipped)" "$PY" $LEARN examples/attention-is-all-you-need --no-tests
+fi
+
+step "example knowledge graph" "$PY" skills/researcher-pal/scripts/knowledge_graph.py check --graph examples/knowledge_graph.md
+
+# The tutor evaluation's harness, without a model call (a real run costs money and is started by hand).
+step "tutor evaluation (dry run)" bash -c "'$PY' evals/tutor/run_tutor_eval.py --dry-run > /dev/null"
+
+# The Mac app: compile it and run its unit tests (stream parser, CLI options, slugs, citations, review schedule).
+if [ "$QUICK" != "--quick" ] && [ "$(uname)" = "Darwin" ] && command -v swift >/dev/null 2>&1; then
+  step "Mac app builds and its tests pass" bash -c "set -o pipefail; cd app && swift test 2>&1 | tail -4"
+else
+  echo ""; echo "=== Mac app: skipped (quick run, not macOS, or no Swift)"
 fi
 
 if [ "$QUICK" != "--quick" ]; then

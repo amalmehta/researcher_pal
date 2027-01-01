@@ -1,0 +1,10 @@
+{"type": "_fixture_note", "note": "HAND-WRITTEN, not recorded from a real run. Shaped like `claude -p --output-format stream-json --verbose` as app/Sources/ResearcherPal/ClaudeRunner.swift reads it (system / assistant / result events). Ids, costs and text are invented."}
+{"type": "system", "subtype": "init", "session_id": "hand-written-session-0001", "cwd": "/tmp/sandbox", "tools": ["Bash", "Read", "Edit"]}
+{"type": "assistant", "session_id": "hand-written-session-0001", "message": {"role": "assistant", "content": [{"type": "text", "text": "  Let me look at your attempt and the test output first.  "}, {"type": "tool_use", "id": "toolu_hand_1", "name": "Read", "input": {"file_path": "/tmp/sandbox/papers/barabasi-albert-scaling/exercises/01_preferential_attachment/impl.py"}}]}}
+
+{"type": "user", "session_id": "hand-written-session-0001", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_hand_1", "content": "def choose_targets(degrees, m, rng): ..."}]}}
+Warning: this line is not JSON
+[1, 2, 3]
+{"type": "assistant", "session_id": "hand-written-session-0001", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_hand_2", "name": "Bash", "input": {"command": "python3.9 -m pytest exercises/01_preferential_attachment", "description": "run the exercise's tests"}}]}}
+{"type": "assistant", "session_id": "hand-written-session-0001", "message": {"role": "assistant", "content": [{"type": "text", "text": "Two tests fail. The rule links a new vertex to m vertices. What has to be true of those m vertices?"}, {"type": "text", "text": "   "}]}}
+{"type": "result", "subtype": "success", "is_error": false, "session_id": "hand-written-session-0001", "num_turns": 3, "total_cost_usd": 0.1234, "result": "Two tests fail. ..."}

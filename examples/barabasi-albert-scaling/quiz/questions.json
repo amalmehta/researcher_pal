@@ -1,0 +1,113 @@
+{
+  "paper": "Emergence of Scaling in Random Networks",
+  "questions": [
+    {
+      "id": "q01",
+      "concept": "ablation_models_a_b",
+      "question": "Model A keeps growth but attaches each new vertex to existing vertices uniformly at random. What does its degree distribution look like?",
+      "options": [
+        "A power law with a larger exponent than 3",
+        "An exponential tail: the scale-free property is gone",
+        "The same Poisson distribution as an Erdős–Rényi graph",
+        "A power law at first, which later disappears"
+      ],
+      "source": "¶9 (E5), Fig. 2B"
+    },
+    {
+      "id": "q02",
+      "concept": "ablation_models_a_b",
+      "question": "Model B keeps preferential attachment but fixes the number of vertices $N$ and only adds edges. What happens?",
+      "options": [
+        "A stationary power law with $\\gamma = 3$: preferential attachment alone is enough",
+        "An exponential tail from the very first steps",
+        "The same result as the full model, only reached more slowly",
+        "It looks like a power law early on, but $P(k)$ keeps changing, and after about $N^2$ steps every vertex is connected to every other"
+      ],
+      "source": "¶9"
+    },
+    {
+      "id": "q03",
+      "concept": "degree_growth_law",
+      "question": "Vertex A joined at step 100 and vertex B at step 400. Much later, what is the ratio of their degrees $k_A / k_B$, according to the paper's growth law?",
+      "options": [
+        "About 2",
+        "About 4",
+        "About 16",
+        "It tends to 1: B catches up"
+      ],
+      "source": "¶10 (E6), Fig. 2C"
+    },
+    {
+      "id": "q04",
+      "concept": "degree_exponent_derivation",
+      "question": "The derivation of $P(k)$ rewrites \"vertex $i$ has degree below $k$\" as a statement about when it arrived. Which statement, and what makes its probability easy to write down?",
+      "options": [
+        "It arrived before $t_i = m^2 t / k^2$; arrival times are spread uniformly",
+        "It arrived after $t_i = m t / k$; degrees follow a Poisson distribution",
+        "It arrived after $t_i = m^2 t / k^2$; one vertex is added per step, so arrival times are spread uniformly",
+        "It arrived after $t_i = m^2 t / k^2$; older vertices are chosen more often, so arrival times are weighted by degree"
+      ],
+      "source": "¶10 (E7)"
+    },
+    {
+      "id": "q05",
+      "concept": "degree_exponent_derivation",
+      "question": "How does the exponent $\\gamma$ of the model depend on $m$, the number of edges each new vertex brings?",
+      "options": [
+        "It grows with $m$: more edges per vertex make the tail steeper",
+        "It doesn't: $\\gamma = 3$ for every $m$, and $m$ only sets the prefactor",
+        "It equals 3 only in the special case $m = m_0$",
+        "It falls toward 2 as $m$ grows, because the hubs get bigger"
+      ],
+      "source": "¶10 (E8)"
+    },
+    {
+      "id": "q06",
+      "concept": "er_random_graph",
+      "question": "According to the paper, why can't the Erdős–Rényi and Watts–Strogatz models produce the power-law tails measured in real networks?",
+      "options": [
+        "They have too few edges; raising the connection probability $p$ would give a power law",
+        "They are undirected, while the real networks are directed",
+        "They lack short paths between vertices",
+        "Both start from a fixed number of vertices and connect or rewire them without regard to degree"
+      ],
+      "source": "¶5–¶7"
+    },
+    {
+      "id": "q07",
+      "concept": "model_extensions",
+      "question": "Measured exponents range from about 2.1 to 4, but the model gives exactly 3. How does the paper deal with the gap?",
+      "options": [
+        "It doesn't derive them: it points to variants of the model that change the exponent, such as making a fraction $p$ of the links directed, which gives $\\gamma(p) = 3 - p$ in simulations",
+        "By choosing $m$ separately for each network",
+        "By attributing it to finite-size effects: every real network has $\\gamma = 3$ in the limit",
+        "By letting the attachment exponent vary: $\\Pi(k) \\sim k^\\alpha$ gives $\\gamma = 3/\\alpha$"
+      ],
+      "source": "¶10 (E9)"
+    },
+    {
+      "id": "q08",
+      "concept": "ba_model",
+      "question": "The paper calls the model's degree distribution *stationary*. What does that mean here, and why does it matter?",
+      "options": [
+        "The network stops growing once the power law has formed",
+        "Each vertex's degree stops changing after a while",
+        "$P(k)$ no longer depends on time or on how large the network has grown, so one mechanism can describe networks of very different sizes",
+        "The fitted exponent has no error bar"
+      ],
+      "source": "¶8, Fig. 2A"
+    },
+    {
+      "id": "q09",
+      "concept": "preferential_attachment",
+      "question": "Four vertices have degrees 1, 1, 2 and 4. A new vertex arrives with one edge ($m = 1$). With the paper's rule, what is the probability that it attaches to the degree-4 vertex?",
+      "options": [
+        "1/4",
+        "1/2",
+        "4/5",
+        "1: it always picks the best-connected vertex"
+      ],
+      "source": "¶8 (E4)"
+    }
+  ]
+}

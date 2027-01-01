@@ -1,0 +1,4 @@
+{"type": "_fixture_note", "note": "HAND-WRITTEN, not recorded. The process died mid-turn: no result event."}
+{"type": "system", "subtype": "init", "session_id": "hand-written-session-0003"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading your code"}]}}
+{"type": "assistant", "message": {"role": "assi

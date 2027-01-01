@@ -7,8 +7,9 @@
 4. Coded exercise: `impl.py` stub and the matching `.solutions/…/impl.py`
 5. Coded exercise: `test_impl.py`
 6. Worked problem: `README.md`, `answer.md`, `.solutions/…/solution.md`
-7. Final exercise
-8. Verification
+7. Stretch exercise
+8. Final exercise
+9. Verification
 
 ---
 
@@ -248,7 +249,28 @@ step is justified. A different valid route is fine.
 
 ---
 
-## 7. Final exercise (`NN_final_<name>/`)
+## 7. Stretch exercise
+
+One per paper, the last of the ordinary exercises (just before the final one), and clearly
+harder: an edge case the paper waves through, a derivation it calls easy, or a claim tested
+at a size where the approximation starts to break. It uses the same files as any other
+exercise, with two differences in the README:
+
+```markdown
+# NN · <Concept name> (stretch, optional)
+
+**Goal:** <what you'll build or derive>
+
+**Why this one is harder:** <what makes it hard, in a sentence. Skipping it costs nothing later:
+the final exercise doesn't build on it.>
+```
+
+The stub must still fail its tests and the reference solution must still pass in under a
+minute. Nothing later loads a stretch exercise through `_load`.
+
+---
+
+## 8. Final exercise (`NN_final_<name>/`)
 
 **Coded papers:** same files as a coded exercise, plus:
 - `impl.py` exposes a top-level function such as `train_and_evaluate(seed=0)` or
@@ -263,9 +285,28 @@ step is justified. A different valid route is fine.
 **Theory papers:** a capstone worked problem (section 6) whose target is the paper's main
 theorem or central argument, broken into parts that reuse the earlier problems.
 
+**Both kinds:** the README has this section, after "The result we reproduce" (or "Problem"),
+and the test asserts against the value it states. Fill the reference solution's column by
+running it; if it can't be run, say so and give the value the test's threshold guarantees.
+
+```markdown
+## Compared with the paper
+
+| | |
+|---|---|
+| **Claim** | <the claim being reproduced> (<Table t / Fig. k / Eq. (n)>) |
+| **Paper's value** | <the number, with its error bar if the paper gives one; or "qualitative: <what the figure shows>"> |
+| **Reference solution, toy scale** | <the number it gets, with the seed and size> |
+| **The test accepts** | <the tolerance or threshold in test_impl.py> |
+| **What differs, and why that's fine** | <size, data, estimator, number of runs; and why the comparison still means something> |
+```
+
+One row per claim if the exercise reproduces several. When the paper's claim is qualitative,
+name the measurable stand-in the test uses and say why it stands for the claim.
+
 ---
 
-## 8. Verification
+## 9. Verification
 
 Run the skill's checker with the chosen interpreter. It must be clean before the learner sees
 any exercise:
@@ -278,7 +319,9 @@ For each coded exercise on its own, it requires the untouched stub to fail with 
 failures (a pytest crash, a collection error or "no tests collected" doesn't count) and the
 reference solution, overlaid on a copy, to pass within the time limit (1 minute; 5 for the final
 exercise). It also checks that every exercise has its README and reference solution and that no
-solution code leaked into the learner's files.
+solution code leaked into the learner's files, warns when the final exercise's README has no
+`## Compared with the paper` section, and validates the quiz (`quiz/questions.json` and
+`.solutions/quiz.json`, described in SKILL.md under "After step 6: the quiz").
 
 For worked problems, re-read `solution.md` against the paper: the final result must
 match the cited equation, and every point in "A complete answer shows" must be covered.

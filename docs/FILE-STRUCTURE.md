@@ -9,10 +9,10 @@
 | `examples/barabasi-albert-scaling/` | A learning run on a non-ML paper, plus improvement ideas and an experiment |
 | `examples/paper-toy-transformer-ablation/` | A short example paper built for NeurIPS and ICLR, plus improvement ideas and an experiment |
 | `examples/knowledge_graph.md` | Topics learned across both papers |
-| `app/` | The Mac app: drop a paper in and study it |
+| `app/` | The Mac app: study a paper or write your own, with its unit tests in `app/Tests/` |
 | `site/` | A static site for browsing the examples |
 | `tests/`, `tools/` | Unit tests for the skills' scripts, and the check runner |
-| `evals/` | How the learning skill is evaluated against papers it has never seen |
+| `evals/` | How the learning skill is evaluated against papers it has never seen; `evals/tutor/` is the tutoring evaluation with simulated learners (built, not yet run) |
 | `docs/SYSTEM-DESIGN.md` | How the skills, scripts, Mac app and site fit together |
 
 MIT licensed (see `LICENSE`). The papers' own text belongs to their authors.

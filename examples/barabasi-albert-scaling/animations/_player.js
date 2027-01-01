@@ -12,7 +12,16 @@ document.body.insertAdjacentHTML("afterbegin", `
   <div class="layout">
     <section>
       <div class="player">
-        <svg id="stage" viewBox="0 0 800 450" role="img"></svg>
+        <div class="stage-wrap">
+          <svg id="stage" viewBox="0 0 800 450" role="img"></svg>
+          <div class="predict" id="predict" role="group" aria-label="Predict before you watch" hidden>
+            <p class="predict-kicker">Predict first</p>
+            <p class="predict-question" id="predict-question"></p>
+            <div class="predict-options" id="predict-options"></div>
+            <div class="predict-feedback" id="predict-feedback" aria-live="polite"></div>
+            <button type="button" class="predict-continue" id="predict-continue" hidden>Continue ▶</button>
+          </div>
+        </div>
         <div class="caption" id="caption" aria-live="polite"></div>
         <div class="controls">
           <button id="prev" title="Previous step (←)" aria-label="Previous step">⏮</button>
@@ -20,9 +29,10 @@ document.body.insertAdjacentHTML("afterbegin", `
           <button id="next" title="Play next step (→)" aria-label="Next step">⏭</button>
           <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Timeline">
           <span class="counter" id="counter"></span>
+          <label class="skip" id="skip-wrap" hidden><input type="checkbox" id="skip"> Skip questions</label>
         </div>
       </div>
-      <p class="keys">Space: play/pause · ← →: step · drag the timeline to scrub</p>
+      <p class="keys" id="keys">Space: play/pause · ← →: step · drag the timeline to scrub</p>
     </section>
     <aside>
       <div class="card"><h2>Parameters</h2><div id="params"></div></div>
@@ -128,6 +138,16 @@ for (const s of STEPS) { starts.push(total); total += s.duration; }
 const params = {};
 let t = 0, playing = false, last = null, stopAt = null, shownStep = -1;
 
+// A step may carry predict: { question, options: [2-4 strings], answer: index, explain }. Just before that step
+// plays, the player pauses and asks. Committing to a guess first is what makes the step that follows stick.
+// A step without predict plays exactly as before.
+const hasPredict = k => { const q = STEPS[k] && STEPS[k].predict; return !!(q && Array.isArray(q.options) && q.options.length >= 2); };
+const answered = new Set();   // step indices already asked and answered: never asked twice
+let asking = null;            // step index whose question is on screen, or null
+let picked = false;           // the question on screen has been answered and is waiting for Continue
+let resumeStop = null;        // where playback was going to stop before the question interrupted it
+let skipQuestions = false;
+
 function locate(time) {
   for (let k = 0; k < STEPS.length; k++) {
     if (time <= starts[k] + STEPS[k].duration + 1e-9) return { i: k, raw: clamp((time - starts[k]) / STEPS[k].duration) };
@@ -157,11 +177,70 @@ function render() {
   $("play").textContent = playing ? "⏸" : "▶";
 }
 
+// The first step at or after `from` whose start playback is about to cross and whose question is still open.
+function questionBetween(from, to) {
+  if (skipQuestions) return null;
+  for (let k = 0; k < STEPS.length; k++) {
+    if (hasPredict(k) && !answered.has(k) && from <= starts[k] + 1e-9 && to > starts[k]) return k;
+  }
+  return null;
+}
+
+function ask(k) {
+  const q = STEPS[k].predict;
+  asking = k; picked = false; resumeStop = stopAt;
+  t = starts[k]; playing = false; stopAt = null; last = null;
+  setRichText($("predict-question"), String(q.question || ""));
+  const options = $("predict-options");
+  while (options.firstChild) options.removeChild(options.firstChild);
+  q.options.forEach((text, n) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "predict-option";
+    setRichText(b, (n + 1) + ". " + text);
+    b.addEventListener("click", () => pick(n));
+    options.appendChild(b);
+  });
+  $("predict-feedback").textContent = "";
+  $("predict-continue").hidden = true;
+  $("predict").hidden = false;
+  if (options.firstChild) options.firstChild.focus();
+}
+
+function pick(n) {
+  if (asking === null || picked) return;
+  const q = STEPS[asking].predict, buttons = $("predict-options").children;
+  if (!(n >= 0 && n < q.options.length)) return;
+  picked = true;
+  for (let k = 0; k < buttons.length; k++) {
+    buttons[k].disabled = true;
+    buttons[k].className = "predict-option" + (k === q.answer ? " right" : k === n ? " wrong" : "");
+  }
+  setRichText($("predict-feedback"), (n === q.answer ? "Right. " : "Not quite. ") + String(q.explain || ""));
+  $("predict-continue").hidden = false;
+  $("predict-continue").focus();
+}
+
+// Close the question. resume = true (Continue, or "Skip questions") plays on from where it interrupted.
+function closeQuestion(resume) {
+  if (asking === null) return;
+  if (picked) answered.add(asking);
+  asking = null; picked = false;
+  $("predict").hidden = true;
+  if (resume) { playing = true; stopAt = resumeStop; last = null; }
+  resumeStop = null;
+  render();
+}
+
 function tick(now) {
   if (playing) {
-    if (last !== null) t = Math.min(total, t + (now - last) / 1000);
+    let next = t;
+    if (last !== null) next = Math.min(total, t + (now - last) / 1000);
     last = now;
     const limit = stopAt === null ? total : stopAt;
+    const question = questionBetween(t, Math.min(next, limit));
+    if (question !== null) { ask(question); render(); requestAnimationFrame(tick); return; }
+    t = next;
     if (t >= limit) { t = limit; playing = false; stopAt = null; last = null; }
     render();
   }
@@ -169,12 +248,14 @@ function tick(now) {
 }
 
 function togglePlay() {
+  if (asking !== null) { if (picked) closeQuestion(true); return; }
   if (!playing && t >= total - 1e-6) t = 0;
   playing = !playing; stopAt = null; last = null;
   render();
 }
 // Next: play the rest of the current step (or the whole next one) and pause at its end.
 function nextStep() {
+  if (asking !== null) { if (picked) closeQuestion(true); return; }
   const { i, raw } = locate(t);
   const end = starts[i] + STEPS[i].duration;
   if (raw < 0.999) stopAt = end;
@@ -185,6 +266,7 @@ function nextStep() {
 }
 // Prev: jump back to the finished state of the previous step.
 function prevStep() {
+  closeQuestion(false);
   const { i, raw } = locate(t);
   t = raw > 0.001 ? starts[i] : (i > 0 ? starts[i - 1] : 0);
   playing = false; stopAt = null; last = null;
@@ -227,10 +309,27 @@ function init() {
   onClick("next", nextStep);
   onClick("prev", prevStep);
   $("scrub").addEventListener("input", () => {
+    closeQuestion(false);
     t = (Number($("scrub").value) / 1000) * total; playing = false; stopAt = null; last = null; render();
   });
+  if (STEPS.some((s, k) => hasPredict(k))) {
+    $("skip-wrap").hidden = false;
+    $("keys").textContent += " · 1–4: answer a question";
+    $("skip").addEventListener("change", e => {
+      skipQuestions = $("skip").checked;
+      if (skipQuestions) closeQuestion(true);
+      e.currentTarget.blur();
+    });
+    $("predict-continue").addEventListener("click", () => closeQuestion(true));
+  }
   document.addEventListener("keydown", e => {
     if (e.target instanceof HTMLInputElement) return;
+    if (asking !== null) {
+      // Enter and Space on a focused option or on Continue are ordinary button presses: leave them alone.
+      if ((e.code === "Space" || e.key === "Enter") && e.target instanceof HTMLButtonElement) return;
+      if (/^[1-4]$/.test(e.key)) { e.preventDefault(); pick(Number(e.key) - 1); return; }
+      if (e.code === "Space" || e.key === "Enter" || e.key === "ArrowRight") { e.preventDefault(); if (picked) closeQuestion(true); return; }
+    }
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (e.key === "ArrowRight") { e.preventDefault(); nextStep(); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); prevStep(); }

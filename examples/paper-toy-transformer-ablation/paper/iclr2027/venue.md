@@ -1,5 +1,7 @@
 # ICLR 2027: rules for this paper
 
+> **Rules for:** ICLR 2027 · **Checked:** 2026-09-15 · **Source:** <https://iclr.cc/Conferences/2027/CallForPapers>
+
 > P2 of paper-writer, run as part of retargeting (P9) from `../neurips2026/`. Built-in profile:
 > `references/venues/iclr.md`. Re-verified on **2026-09-15** against the [author guidelines](https://iclr.cc/Conferences/2027/AuthorGuidelines),
 > the [AI policy for authors](https://iclr.cc/Conferences/2027/AIPolicyForAuthors) and the [official style files](https://media.iclr.cc/Conferences/ICLR2027/iclr-2027-style-files.zip).

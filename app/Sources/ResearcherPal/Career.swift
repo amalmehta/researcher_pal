@@ -18,9 +18,10 @@ struct CareerView: View {
 
     enum Tab: String, CaseIterable { case fit = "Best fit", profile = "About me", run = "Run" }
 
-    private var home: URL { library.root.deletingLastPathComponent() }
+    private var home: URL { AppPaths.home }
     private var profileURL: URL { home.appendingPathComponent("profile.md") }
-    private var folder: URL { home.appendingPathComponent("career") }
+    static var folder: URL { AppPaths.home.appendingPathComponent("career") }
+    private var folder: URL { Self.folder }
     private var report: URL { folder.appendingPathComponent("careers.md") }
 
     private var settings: ClaudeRunner.Settings {
@@ -53,13 +54,14 @@ struct CareerView: View {
             Divider()
             switch tab {
             case .fit:
-                WebPane(fileURL: FileManager.default.fileExists(atPath: report.path) ? report : nil, readAccess: home)
+                WebPane(fileURL: FileManager.default.fileExists(atPath: report.path) ? report : nil, readAccess: home,
+                        revision: library.revision)
             case .profile:
                 profileEditor
             case .run:
-                RunPane(runner: runner, directory: folder,
+                RunPane(runner: runner,
                         emptyHint: "Press “Find my fit” to begin. The search runs here, and you can answer when it asks.",
-                        replyText: $replyText, settings: settings)
+                        replyText: $replyText, settings: settings, fresh: { $0 })
             }
         }
         .onAppear(perform: loadProfile)
@@ -116,8 +118,7 @@ struct CareerView: View {
             return
         }
         // First visit: start from the skill's template (or a built-in copy if the skill isn't installed).
-        let template = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".claude/skills/career-fit/references/profile_template.md")
+        let template = AppPaths.skills.appendingPathComponent("career-fit/references/profile_template.md")
         profile = (try? String(contentsOf: template, encoding: .utf8)) ?? """
         # About me
 
@@ -150,6 +151,6 @@ struct CareerView: View {
         Use the career-fit skill to find the companies and roles I'd love and my best fit. My profile is \
         \(profileURL.path); my library is \(library.root.path) and \(library.caseStudiesRoot.path); my knowledge \
         graph is \(library.knowledgeGraph.path). Write the report to \(report.path) and check it with the skill's checker.
-        """, label: "Find my fit", in: folder, settings: settings)
+        """, label: "Find my fit", settings: settings)
     }
 }

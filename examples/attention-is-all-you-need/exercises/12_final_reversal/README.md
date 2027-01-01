@@ -19,6 +19,27 @@ Figures 3–5 show attention heads that learn meaningful structure without being
 
 **Not reproduced:** translation, BLEU, anything at the paper's scale, beam search, checkpoint averaging.
 
+## Compared with the paper
+
+| | Claim | Paper's value | Reference solution at toy scale | The test accepts |
+|---|---|---|---|---|
+| 1 | A model built only from attention learns a sequence-to-sequence task (§6.1, Table 2) | 27.3 BLEU (base) and 28.4 (big) on WMT14 English-German | 100% of 500 unseen sequences reversed exactly (seed 0, measured 2026-12-31) | `accuracy >= 0.9` on 500 fresh sequences |
+| 2 | Attention heads learn to follow structure nobody labeled for them (appendix, Figures 3–5) | qualitative: chosen heads from layer 5 of 6, e.g. one completing "making … more difficult" (Figure 3) | 1.00 (seed 0, measured 2026-12-31) | `alignment >= 0.8` for the best encoder-decoder head |
+
+**What differs from the paper's setup, and why that's acceptable.**
+- *The task.* Reversing 8 digits instead of translating sentences, so there is no BLEU to compare: exact-match accuracy
+  stands in for "the model learned the task". It says nothing about translation quality, and no number in this table
+  should be read against Table 2.
+- *Which attention.* Figures 3–5 show encoder **self**-attention. The test looks at **encoder-decoder** attention, because
+  reversal has a known right answer there: the source token being copied (the anti-diagonal). What carries over is the
+  kind of claim, that a head finds a meaningful alignment from the task alone, and here it can be measured, not just
+  illustrated.
+- *What "alignment" measures.* The fraction of target positions whose strongest weight, in the best single head, lands on the
+  token being copied. The paper gives no such number; its evidence is a handful of pictures.
+- *Size.* `d_model=64, h=4, N=2`, 1500 steps of 64 sequences, against `d_model=512, h=8, N=6` and 100,000 steps of about
+  25,000 tokens. The toy model is small enough that every piece of the architecture is still doing its job on a CPU.
+- *One seed.* The test runs seed 0 only.
+
 ## What's provided and what you implement
 
 Provided in `impl.py` (toy task, not from the paper): `make_batch`, `reversal_alignment`, and the constants

@@ -1,0 +1,137 @@
+{
+  "paper": "Attention Is All You Need",
+  "questions": [
+    {
+      "id": "q01",
+      "concept": "dk_scaling",
+      "question": "You use dot-product attention *without* the $1/\\sqrt{d_k}$ factor and raise $d_k$ from 16 to 1024. By the paper's explanation, what goes wrong?",
+      "options": [
+        "The dot products shrink toward zero, so every key ends up with the same weight",
+        "The attention weights in a row stop summing to 1",
+        "The dot products grow in magnitude, the softmax saturates, and its gradients become extremely small",
+        "Nothing changes in the weights; only the cost of each layer grows"
+      ],
+      "source": "§3.2.1 (last paragraph), footnote 4"
+    },
+    {
+      "id": "q02",
+      "concept": "sdpa",
+      "question": "In Eq. (1), along which axis of $QK^\\top/\\sqrt{d_k}$ is the softmax taken, and what does that guarantee?",
+      "options": [
+        "Over the keys: each query's weights over all the keys sum to 1",
+        "Over the queries: each key's weights over all the queries sum to 1",
+        "Over the whole matrix: all the weights together sum to 1",
+        "Over the $d_k$ features of each vector, before the dot product is taken"
+      ],
+      "source": "§3.2.1, Eq. (1)"
+    },
+    {
+      "id": "q03",
+      "concept": "causal_mask",
+      "question": "A decoder is trained with the causal mask left out by mistake. The training loss drops very fast. What happens when it has to generate, and why?",
+      "options": [
+        "Nothing changes: the mask only saves computation during training",
+        "It generates the same tokens, only more slowly, because every position is recomputed",
+        "It fails only on outputs longer than the training sequences",
+        "It does badly: it learned to read each answer off later positions, and those don't exist yet during generation"
+      ],
+      "source": "§3.1 (Decoder), §3.2.3 (third bullet)"
+    },
+    {
+      "id": "q04",
+      "concept": "mha",
+      "question": "The base model uses $h = 8$ heads with $d_k = d_v = d_{model}/h = 64$. Compared with a single attention head of full width 512, the multi-head block",
+      "options": [
+        "costs about 8 times as much, which is the price of looking in 8 places",
+        "costs about the same, and can attend to different positions in different representation subspaces at once",
+        "costs about the same and computes exactly the same function, only in parallel",
+        "costs less, because each head sees one eighth of the sequence"
+      ],
+      "source": "§3.2.2"
+    },
+    {
+      "id": "q05",
+      "concept": "attention_uses",
+      "question": "In the encoder-decoder attention of the third decoder layer, where do the queries, keys and values come from?",
+      "options": [
+        "Queries from the previous decoder layer; keys and values from the output of the encoder stack",
+        "Queries from the encoder output; keys and values from the previous decoder layer",
+        "Queries from the previous decoder layer; keys and values from the third encoder layer, the matching one",
+        "All three from the previous decoder layer, with the encoder output added to them first"
+      ],
+      "source": "§3.2.3 (first bullet), Figure 1"
+    },
+    {
+      "id": "q06",
+      "concept": "pos_encoding",
+      "question": "Take the positional encodings out and shuffle the words of the input sentence. What does the encoder output?",
+      "options": [
+        "Exactly the same output as before, position by position",
+        "Something unrelated: self-attention is highly sensitive to word order",
+        "The same vectors as before, shuffled the same way: it cannot tell the order",
+        "The same except at the first and last positions, which have fewer neighbours"
+      ],
+      "source": "§3.5"
+    },
+    {
+      "id": "q07",
+      "concept": "lr_schedule",
+      "question": "In Eq. (3) you double $warmup\\_steps$ from 4000 to 8000. What happens to the peak learning rate, and to the learning rate at step 100,000?",
+      "options": [
+        "The peak is unchanged but reached later; the rate at step 100,000 is unchanged",
+        "The peak falls by a factor of $\\sqrt{2}$; the rate at step 100,000 is unchanged",
+        "The peak halves; the rate at step 100,000 halves too",
+        "The peak falls by a factor of $\\sqrt{2}$, and so does the rate at step 100,000"
+      ],
+      "source": "§5.3, Eq. (3)"
+    },
+    {
+      "id": "q08",
+      "concept": "label_smoothing",
+      "question": "Label smoothing with $\\epsilon_{ls} = 0.1$ makes the model's perplexity worse. Why is it still used?",
+      "options": [
+        "Perplexity gets worse on the training set but better on the test set",
+        "It makes training faster, because the loss reaches zero sooner",
+        "It takes the place of dropout, which can then be removed",
+        "The model learns to be less sure of itself, which hurts perplexity but improves accuracy and BLEU"
+      ],
+      "source": "§5.4 (Label Smoothing)"
+    },
+    {
+      "id": "q09",
+      "concept": "why_self_attention",
+      "question": "Per layer, self-attention costs $O(n^2 \\cdot d)$ and a recurrent layer $O(n \\cdot d^2)$. When is self-attention the cheaper one, and what does it give you either way?",
+      "options": [
+        "When the sequence length $n$ is smaller than the dimension $d$; and any two positions are a constant number of steps apart",
+        "When $n$ is larger than $d$; and any two positions are a constant number of steps apart",
+        "Always, since it has no $d^2$ term; and the path between two positions is $O(\\log n)$",
+        "When $n$ is smaller than $d$; but the path between distant positions is still $O(n)$"
+      ],
+      "source": "§4, Table 1"
+    },
+    {
+      "id": "q10",
+      "concept": "sublayer",
+      "question": "Where does the paper apply residual dropout within a sub-layer?",
+      "options": [
+        "To the sum, after the layer normalization",
+        "To the sub-layer's input $x$, including the copy that goes down the residual path",
+        "To the sub-layer's output, before it is added to the input and normalized",
+        "To the residual path only, so the sub-layer's output is always kept whole"
+      ],
+      "source": "§5.4 (Residual Dropout), §3.1"
+    },
+    {
+      "id": "q11",
+      "concept": "shared_embeddings",
+      "question": "The paper uses one weight matrix for both embedding layers and for the linear transformation before the softmax. What does that need from the data, and what extra step does §3.4 add in the embedding layers?",
+      "options": [
+        "Two vocabularies of equal size; and the embeddings are divided by $\\sqrt{d_{model}}$",
+        "One vocabulary shared by source and target; and the embedding weights are multiplied by $\\sqrt{d_{model}}$",
+        "One shared vocabulary; and the embeddings are normalized to unit length",
+        "Nothing about the vocabulary; and the positional encodings are multiplied by $\\sqrt{d_{model}}$"
+      ],
+      "source": "§3.4, §5.1"
+    }
+  ]
+}

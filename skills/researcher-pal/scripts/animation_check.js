@@ -4,7 +4,10 @@
 
    Checks: init() and every draw() call run without throwing (the player catches draw() errors and paints
    them on the canvas, so a browser console stays clean while the viewer sees an error); no NaN/undefined/
-   Infinity reaches an SVG attribute; consecutive steps look different; every slider changes the picture. */
+   Infinity reaches an SVG attribute; consecutive steps look different; every slider changes the picture;
+   every predict-then-reveal question is well formed (2-4 options, an answer that is one of them, an
+   explanation). Questions never block this run: the player only asks from its animation-frame loop, which
+   doesn't run here, and frames are drawn directly. */
 
 // ---------------------------------------------------------------- a document just big enough for the player
 const __out = (typeof console !== "undefined" && console.log) ? (s => console.log(s)) : (s => print(s));
@@ -66,6 +69,7 @@ else console.error = () => {};  // the player logs caught draw() errors; this ch
 // ---------------------------------------------------------------- the checks
 (function () {
   const errors = [], warnings = [], unpinned = [];
+  let predictions = 0;
   const stage = document.getElementById("stage");
   const picture = () => {
     const walk = n => n.tag + JSON.stringify(n.attrs) + (n.textContent || "") + (n.innerHTML || "") +
@@ -90,6 +94,22 @@ else console.error = () => {};  // the player logs caught draw() errors; this ch
   STEPS.forEach((s, i) => {
     if (!(s.duration > 0)) errors.push("step " + (i + 1) + " has no positive duration");
     if (!s.caption) warnings.push("step " + (i + 1) + " has no caption");
+    // A prediction is asked before the step plays. A malformed one would show an unanswerable question.
+    if (s.predict !== undefined && s.predict !== null) {
+      const q = s.predict, where = "step " + (i + 1) + " predict: ";
+      const text = v => typeof v === "string" && v.trim().length > 0;
+      if (typeof q !== "object") { errors.push(where + "should be { question, options, answer, explain }"); return; }
+      predictions++;
+      if (!text(q.question)) errors.push(where + "question is empty");
+      if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 4) errors.push(where + "needs 2-4 options");
+      else {
+        if (!q.options.every(text)) errors.push(where + "every option needs text");
+        if (new Set(q.options).size !== q.options.length) errors.push(where + "two options are the same");
+        if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length)
+          errors.push(where + "answer " + q.answer + " isn't the index of an option");
+      }
+      if (!text(q.explain)) errors.push(where + "explain is empty (say why, once they've guessed)");
+    }
   });
   PARAMS.forEach(pm => {
     if (!(pm.min <= pm.value && pm.value <= pm.max)) errors.push("slider " + pm.id + ": default " + pm.value + " outside [" + pm.min + ", " + pm.max + "]");
@@ -142,5 +162,5 @@ else console.error = () => {};  // the player logs caught draw() errors; this ch
   });
 
   if (bad.length) errors.push("bad SVG attribute values, e.g. " + Array.from(new Set(bad)).slice(0, 3).join("; "));
-  __out("RESULT " + JSON.stringify({ errors, warnings, unpinned, steps: STEPS.length, sliders: PARAMS.length, pictures: seen.size }));
+  __out("RESULT " + JSON.stringify({ errors, warnings, unpinned, steps: STEPS.length, sliders: PARAMS.length, predictions, pictures: seen.size }));
 })();

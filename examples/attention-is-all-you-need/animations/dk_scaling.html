@@ -37,9 +37,21 @@ const PARAMS = [
 
 const STEPS = [
   { caption: "Draw a random query $q$ and key $k$ whose $d_k$ components have mean 0 and variance 1, the assumption in footnote 4.", duration: 3.5 },
-  { caption: "Their dot product adds up $d_k$ independent terms, so its variance is $d_k$ and its spread grows like $\\sqrt{d_k}$. Slide $d_k$ and watch the histogram widen.", duration: 4 },
+  { caption: "Their dot product adds up $d_k$ independent terms, so its variance is $d_k$ and its spread grows like $\\sqrt{d_k}$. Slide $d_k$ and watch the histogram widen.", duration: 4,
+    predict: {
+      question: "Next: the dot product $q \\cdot k$ adds up $d_k$ such terms. If $d_k$ grows from 16 to 64, what happens to the typical size of $q \\cdot k$ (its standard deviation)?",
+      options: ["It stays about the same", "It doubles", "It quadruples"],
+      answer: 1,
+      explain: "The variance is $d_k$ (footnote 4), so the standard deviation is $\\sqrt{d_k}$: from 4 to 8. Four times the terms, twice the spread.",
+    } },
   { caption: "Score one query against 8 keys and apply the softmax. With scores this spread out, most of the weight usually lands on a single key.", duration: 3.5 },
-  { caption: "Divide the scores by $\\sqrt{d_k}$. The axis zooms in 10×: the spread is back to about 1 at every dimension, and the weights stay spread out.", duration: 4 },
+  { caption: "Divide the scores by $\\sqrt{d_k}$. The axis zooms in 10×: the spread is back to about 1 at every dimension, and the weights stay spread out.", duration: 4,
+    predict: {
+      question: "Next: divide every score by $\\sqrt{d_k}$ before the softmax. What happens to the attention weights?",
+      options: ["Nothing: softmax ignores rescaling", "They spread out over more keys", "They pile up even more on one key"],
+      answer: 1,
+      explain: "Softmax ignores adding a constant to every score, not multiplying. Shrinking the scores brings their spread back to about 1, so the weights are no longer nearly one-hot (§3.2.1).",
+    } },
   { caption: "Why it matters for learning: the softmax gradient $s_i(\\delta_{ij} - s_j)$ vanishes when one weight is near 1. Unscaled, gradients shrink as $d_k$ grows; scaled, they hold steady.", duration: 4.5 },
 ];
 

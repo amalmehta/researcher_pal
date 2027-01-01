@@ -163,3 +163,121 @@ def test_nan_in_the_drawing_fails(paper):
          "function draw({ S, C, step, p, params, lerp, during, fmt }) {\n  S.circle(0 / 0, 10, 5);")
     assert run(paper) == 1
     assert "bad SVG attribute values" in failed()["animation ba_model.html"]
+
+
+# ---------------------------------------------------------------- the newer parts: warnings for old papers, failures for wrong ones
+import json  # noqa: E402
+
+
+def warned():
+    return {check: detail for status, check, detail in cl.RESULTS if status == "WARN"}
+
+
+def test_an_older_paper_without_the_new_files_warns_but_passes(paper):
+    (paper / "verification.md").unlink()
+    shutil.rmtree(paper / "quiz")
+    (paper / ".solutions" / "quiz.json").unlink()
+    graph = paper / "concept_graph.md"
+    text = graph.read_text().replace("> **Field:** Network science\n", "")
+    start, end = text.index("## Notation"), text.index("## Concepts")
+    text = text[:start] + text[end:]
+    graph.write_text(text[:text.index("## Open questions and extensions")])  # that section links into ideas/
+    shutil.rmtree(paper / "ideas")
+    edit(paper / "exercises" / "03_final_scale_free" / "README.md", "## Compared with the paper", "## Numbers")
+    assert run(paper, "--no-run") == 0, failed()
+    assert {"field", "notation section", "equations verified", "final exercise is tied to the paper", "quiz",
+            "open questions"} <= set(warned())
+
+
+def test_require_verification_turns_the_warning_into_a_failure(paper):
+    (paper / "verification.md").unlink()
+    assert run(paper, "--no-run", "--require-verification") == 1
+    assert "not verified against the page" in failed()["equations verified"]
+
+
+def test_an_equation_without_a_verdict_fails(paper):
+    edit(paper / "verification.md", "| not checked (example predates this pass) |", "|  |")
+    assert run(paper, "--no-run") == 1
+    assert "no page-check verdict" in failed()["equations verified"]
+
+
+def test_an_equation_changed_after_verification_fails(paper):
+    edit(paper / "concept_graph.md", r"\Pi(k_i) = \frac{k_i}{\sum_j k_j}", r"\Pi(k_i) = \frac{k_i^2}{\sum_j k_j}")
+    assert run(paper, "--no-run") == 1
+    assert "out of date" in failed()["equations verified"]
+
+
+def change_quiz(paper, name, change):
+    path = paper / name
+    data = json.loads(path.read_text())
+    change(data)
+    path.write_text(json.dumps(data))
+
+
+def test_a_quiz_with_the_answer_in_the_learners_file_fails(paper):
+    change_quiz(paper, "quiz/questions.json", lambda d: d["questions"][0].update(correct=1))
+    assert run(paper, "--no-run") == 1
+    assert "answer fields: correct" in failed()["quiz answers stay hidden"]
+
+
+def test_a_quiz_explanation_in_the_learners_file_fails(paper):
+    why = json.loads((paper / ".solutions" / "quiz.json").read_text())["answers"]["q03"]["why"]
+    change_quiz(paper, "quiz/questions.json", lambda d: d["questions"][2].update(question=d["questions"][2]["question"] + " " + why))
+    assert run(paper, "--no-run") == 1
+    assert "explanation appears" in failed()["quiz answers stay hidden"]
+
+
+def test_a_quiz_whose_answers_share_one_position_fails(paper):
+    change_quiz(paper, ".solutions/quiz.json", lambda d: [a.update(correct=1) for a in list(d["answers"].values())[:6]])
+    assert run(paper, "--no-run") == 1
+    assert "spread the correct answers" in failed()["quiz answers"]
+
+
+@pytest.mark.parametrize("change, check, expected", [
+    (lambda d: d["questions"].__delitem__(slice(0, 3)), "quiz questions", "6 questions"),
+    (lambda d: d["questions"][1].update(id="q01"), "quiz questions", "duplicate ids: q01"),
+    (lambda d: d["questions"][1].update(concept="no_such_concept"), "quiz questions", "isn't in the concept graph"),
+    (lambda d: d["questions"][1]["options"].pop(), "quiz questions", "exactly 4 options"),
+    (lambda d: d["questions"][1].update(source="the introduction"), "quiz questions", "should cite the paper"),
+])
+def test_quiz_questions_are_validated(paper, change, check, expected):
+    change_quiz(paper, "quiz/questions.json", change)
+    assert run(paper, "--no-run") == 1
+    assert expected in failed()[check], failed()
+
+
+@pytest.mark.parametrize("change, expected", [
+    (lambda d: d["answers"].pop("q02"), "q02 has no answer"),
+    (lambda d: d["answers"]["q02"].update(correct=4), '"correct" must be 0, 1, 2 or 3'),
+    (lambda d: d["answers"]["q02"].update(why=""), '"why" is empty'),
+])
+def test_quiz_answers_are_validated(paper, change, expected):
+    change_quiz(paper, ".solutions/quiz.json", change)
+    assert run(paper, "--no-run") == 1
+    assert expected in failed()["quiz answers"], failed()
+
+
+def test_open_questions_must_be_three_and_cited(paper):
+    (paper / "ideas" / "open_questions.md").write_text(
+        "# Open questions: X\n\n> From the paper alone, with no literature check.\n\n" +
+        "".join("## %d. Why?\n\n**Raised by:** ¶%d\n\n**What would settle it:** an experiment\n\n" % (n, n) for n in (1, 2)))
+    assert run(paper, "--no-run") == 0
+    assert "exactly 3 questions" in warned()["open questions"]
+
+
+@pytest.mark.skipif(not HAS_JS, reason="needs node or JavaScriptCore")
+def test_the_examples_prediction_is_counted_and_does_not_block(paper):
+    assert run(paper, "--no-tests") == 0, failed()
+    assert any("1 prediction:" in detail for status, check, detail in cl.RESULTS if check == "animation ba_model.html")
+
+
+@pytest.mark.skipif(not HAS_JS, reason="needs node or JavaScriptCore")
+@pytest.mark.parametrize("old, new, expected", [
+    ("answer: 1,", "answer: 3,", "isn't the index of an option"),
+    ("answer: 1,", "answer: 1, options: ['only one'],", "needs 2-4 options"),
+    ('explain: "¶9', 'explain: "", unused: "¶9', "explain is empty"),
+])
+def test_a_malformed_prediction_fails(paper, old, new, expected):
+    edit(paper / "animations" / "ba_model.html", old, new)
+    assert run(paper, "--no-tests") == 1
+    assert expected in failed()["animation ba_model.html"], failed()

@@ -9,6 +9,12 @@ let package = Package(
             name: "ResearcherPal",
             path: "Sources/ResearcherPal",
             swiftSettings: [.swiftLanguageMode(.v5)]
-        )
+        ),
+        .testTarget(
+            name: "ResearcherPalTests",
+            dependencies: ["ResearcherPal"],
+            path: "Tests/ResearcherPalTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

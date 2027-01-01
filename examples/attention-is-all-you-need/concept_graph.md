@@ -3,6 +3,7 @@
 > **Source:** arXiv:1706.03762**v7** (2 Aug 2023), Vaswani, Shazeer, Parmar, Uszkoreit, Jones,
 > Gomez, Kaiser, Polosukhin, NeurIPS 2017. Section, equation, table and figure numbers refer
 > to this version.
+> **Field:** Deep learning
 > **Legend:** **not in paper** = common practice or inference, not stated by the authors.
 > 🎬 = has an interactive animation.
 
@@ -145,6 +146,24 @@ Every section, numbered equation, table and figure of the paper maps to at least
 | §7 | conclusion and future work | [results](#results-results-and-attention-visualizations) |
 | Figures 3–5 (appendix) | attention visualizations | [results](#results-results-and-attention-visualizations) |
 
+## Notation
+
+Symbols the paper uses with more than one meaning, or that clash with how this graph or standard usage writes them.
+
+| Symbol | Meaning | Where |
+|---|---|---|
+| $k$ | "key": the subscript in $d_k$, and one key vector | §3.2.1, footnote 4 |
+| $k$ | kernel width of a convolution | §4, Table 1 |
+| $k$ | a fixed offset between two positions, $PE_{pos+k}$ | §3.5 |
+| $i$ | which head: $\mathrm{head}_i$, $W_i^Q$ | §3.2.2 |
+| $i$ | which sine/cosine pair of dimensions, $2i$ and $2i+1$ ("$i$ is the dimension") | §3.5 |
+| $i$ | component of a vector, $q_i k_i$ | footnote 4 |
+| $n$ vs $N$ | $n$ is the sequence length; $N = 6$ is the number of layers | §3 (intro), Table 1; §3.1 |
+| $d$ | "the representation dimension" in the complexity table; elsewhere always subscripted: $d_{model}$, $d_k$, $d_v$, $d_{ff}$ | Table 1; §3.1–3.3 |
+| $\epsilon$ vs $\epsilon_{ls}$ | Adam's $\epsilon = 10^{-9}$ (numerical stability) vs the label-smoothing mass $\epsilon_{ls} = 0.1$ | §5.3; §5.4 |
+| $z$ | the encoder's output sequence $(z_1, \dots, z_n)$. This graph's [softmax](#softmax-softmax) entry also uses $z$ for raw scores, which is **not in paper** | §3 (intro) |
+| $V$ | the matrix of values. This graph also writes $V$ for the vocabulary size in [shared_embeddings](#shared_embeddings-embeddings-weight-tying-and-scaling) and [label_smoothing](#label_smoothing-label-smoothing), which is **not in paper** (the paper gives the sizes in words) | §3.2.1 |
+
 ## Concepts (dependency order)
 
 ### probability_distribution: Probability distributions
@@ -159,6 +178,8 @@ distribution over keys for each query, and the model's output is a distribution 
 $$
 p_k \ge 0, \qquad \sum_k p_k = 1
 $$
+
+(The textbook definition; the formula is **not in paper**.)
 
 **Nuances and gotchas.**
 - "Sums to 1 along which axis?" is the question behind most attention and loss bugs.
@@ -176,6 +197,8 @@ multiplying all scores by a large number makes the output nearly one-hot.
 $$
 \mathrm{softmax}(z)_i = \frac{e^{z_i}}{\sum_j e^{z_j}}
 $$
+
+(The textbook definition; the paper uses softmax without writing it out, so the formula is **not in paper**.)
 
 **Nuances and gotchas.**
 - The gradient is $\partial s_i / \partial z_j = s_i(\delta_{ij} - s_j)$. When one $s_i \approx 1$, every entry is near 0.
@@ -206,6 +229,8 @@ scale $\gamma$ and shift $\beta$. It normalizes over features, not over the batc
 $$
 \mathrm{LN}(x) = \gamma \odot \frac{x - \mu(x)}{\sqrt{\sigma^2(x) + \epsilon}} + \beta,\quad \mu, \sigma^2 \text{ taken over the } d_{model} \text{ features}
 $$
+
+(From the layer normalization paper [1]; the formula is **not in paper**.)
 
 **Nuances and gotchas.**
 - The paper doesn't give $\epsilon$. PyTorch's default is 1e-5; tensor2tensor used 1e-6. **not in paper**
@@ -304,6 +329,8 @@ $$
 \mathrm{out}(q) = \sum_i \alpha_i v_i, \qquad \alpha_i = \frac{\exp(\mathrm{compat}(q, k_i))}{\sum_j \exp(\mathrm{compat}(q, k_j))}
 $$
 
+(§3.2 describes this in words, as a weighted sum with weights from a compatibility function; the formula is **not in paper**.)
+
 **Nuances and gotchas.**
 - Queries, keys and values are three *roles*, not three kinds of data. In self-attention all three come from the same sequence.
 - The compatibility function is the design choice. Additive attention [2] uses a small feed-forward network;
@@ -324,8 +351,11 @@ scores push the softmax into a near one-hot regime where its gradients vanish. D
 the spread back to about 1, whatever the dimension.
 
 $$
-q \cdot k = \sum_{i=1}^{d_k} q_i k_i, \qquad q_i, k_i \overset{iid}{\sim} (0, 1) \;\Rightarrow\; \mathbb{E}[q\cdot k] = 0,\ \ \mathrm{Var}[q \cdot k] = d_k
+q \cdot k = \sum_{i=1}^{d_k} q_i k_i
 $$
+
+Footnote 4 assumes the components $q_i$ and $k_i$ are independent random variables with mean 0 and variance 1, and
+concludes that $q \cdot k$ has mean 0 and variance $d_k$. It says *independent*, not identically distributed.
 
 | Symbol | Meaning | Shape |
 |---|---|---|
@@ -398,7 +428,7 @@ $$
 M_{ij} = \begin{cases} 0 & j \le i \\ -\infty & j > i \end{cases}, \qquad \mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M\right)V
 $$
 
-(Adding $M$ is equivalent to "setting illegal scores to $-\infty$".)
+(Adding $M$ is equivalent to "setting illegal scores to $-\infty$", which is how §3.2.3 puts it; the matrix $M$ is **not in paper**.)
 
 **Nuances and gotchas.**
 - "Up to and including that position": the mask is lower-triangular *including* the diagonal.
@@ -478,6 +508,8 @@ $$
 \mathrm{output} = \mathrm{LayerNorm}\big(x + \mathrm{Dropout}(\mathrm{Sublayer}(x))\big)
 $$
 
+(§3.1 prints $\mathrm{LayerNorm}(x + \mathrm{Sublayer}(x))$ and §5.4 adds the dropout in words; the combined formula is **not in paper**.)
+
 | Symbol | Meaning | Shape |
 |---|---|---|
 | $x$ | sub-layer input | $(\text{batch}, n, d_{model})$ |
@@ -532,6 +564,8 @@ Tokens that mean similar things end up with similar rows, and the model has far 
 $$
 \mathrm{embed}(t) = \sqrt{d_{model}}\; E_t, \qquad \mathrm{logits}(h) = h\,E^\top
 $$
+
+(§3.4 says this in words: one shared weight matrix, multiplied by $\sqrt{d_{model}}$ in the embedding layers. The formula is **not in paper**.)
 
 | Symbol | Meaning | Shape |
 |---|---|---|
@@ -597,6 +631,8 @@ $$
 x' = \mathrm{LN}(x + \mathrm{Drop}(\mathrm{MHA}(x, x, x))), \qquad \mathrm{layer}(x) = \mathrm{LN}(x' + \mathrm{Drop}(\mathrm{FFN}(x')))
 $$
 
+(Our shorthand for §3.1's description; the formula is **not in paper**.)
+
 **Nuances and gotchas.**
 - The $N$ layers are identical in structure but **do not share weights**.
 - The encoder layers contain no position information. Without positional encodings, permuting the input just permutes
@@ -618,6 +654,8 @@ output so far, encoder-decoder attention looks at the source, and an FFN process
 $$
 a = \mathrm{LN}(y + \mathrm{Drop}(\mathrm{MHA}(y, y, y, \text{causal}))),\quad b = \mathrm{LN}(a + \mathrm{Drop}(\mathrm{MHA}(a, z, z))),\quad \mathrm{layer}(y) = \mathrm{LN}(b + \mathrm{Drop}(\mathrm{FFN}(b)))
 $$
+
+(Our shorthand for §3.1's description; the formula is **not in paper**.)
 
 **Nuances and gotchas.**
 - In encoder-decoder attention, queries come from the decoder ($a$) and keys and values from the encoder memory $z$.
@@ -719,6 +757,8 @@ the vocabulary. The model stays a little unsure. Perplexity gets worse, but accu
 $$
 q'(k) = (1 - \epsilon_{ls})\,\delta_{k,y} + \frac{\epsilon_{ls}}{V}, \qquad \mathcal{L} = -\sum_{k=1}^{V} q'(k) \log p(k)
 $$
+
+(§5.4 only gives the value $\epsilon_{ls} = 0.1$ and cites [36]; the formula is **not in paper**.)
 
 | Symbol | Meaning | Value/shape |
 |---|---|---|

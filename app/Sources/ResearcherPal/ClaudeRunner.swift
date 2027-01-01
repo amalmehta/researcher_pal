@@ -9,9 +9,9 @@ import Foundation
 /// skills could not download a paper, extract its text or run an exercise's tests.
 @MainActor
 final class ClaudeRunner: ObservableObject {
-    struct Item: Identifiable {
-        enum Kind { case user, assistant, tool, result, error }
-        let id = UUID()
+    struct Item: Identifiable, Codable {
+        enum Kind: String, Codable { case user, assistant, tool, result, error }
+        var id = UUID()
         let kind: Kind
         let text: String
         /// What the transcript shows: a short label for the long prompts the app writes.
@@ -28,7 +28,7 @@ final class ClaudeRunner: ObservableObject {
         var permissionMode: String = "acceptEdits"
         var commands: CommandPolicy = .ask
         var maxBudgetUSD: Double = 10
-        /// Folders outside the paper's own that the assistant may write without asking (the knowledge graph's).
+        /// Folders outside the run's own that the assistant may write without asking (the knowledge graph's).
         var extraDirectories: [URL] = []
     }
 
@@ -48,40 +48,79 @@ final class ClaudeRunner: ObservableObject {
 
     enum Decision { case allow, allowAll, deny }
 
+    /// How one turn ended, for the run history (cost estimates) and the queue.
+    struct Summary {
+        let label: String
+        let costUSD: Double
+        let seconds: TimeInterval
+        let failed: Bool
+        let stopped: Bool
+        let model: String
+    }
+
+    /// What is kept on disk between launches, so a tutoring conversation survives quitting the app.
+    private struct Saved: Codable {
+        var sessionID: String?
+        var items: [Item]
+        var costUSD: Double
+    }
+
     @Published private(set) var items: [Item] = []
     @Published private(set) var isRunning = false
     @Published private(set) var sessionID: String?
+    /// Everything this conversation has cost so far, over all its turns.
     @Published private(set) var costUSD: Double = 0
     @Published private(set) var needsLogin = false
     @Published private(set) var lastError: String?
     @Published private(set) var permissionRequests: [PermissionRequest] = []
+    /// What the run in progress is called ("Analyze this paper").
+    @Published private(set) var runningLabel: String?
+
+    /// Called on the main actor when a turn ends or is stopped, and whenever `isRunning` changes.
+    var onFinish: ((Summary) -> Void)?
+    var onStateChange: (() -> Void)?
+
+    /// The folder this runner works in, and where its conversation is saved.
+    let directory: URL
+    private var store: URL { directory.appendingPathComponent(".rp-session.json") }
 
     /// "Allow all" lasts for the rest of the conversation, replies included, and ends with clear().
     private var allowAll = false
 
-    /// One claude process. Output is kept as bytes until a whole line has arrived: a pipe read can end in the
-    /// middle of a multi-byte character, and decoding that piece on its own would lose it.
+    /// One claude process. Output is kept as bytes until a whole line has arrived.
     private struct Run {
         let id = UUID()
         let process: Process
         let input: FileHandle
+        let label: String
+        let model: String
+        let started = Date()
         var out = Data()
         var err = Data()
         var openStreams = 2
         var exitStatus: Int32?
+        var cost: Double = 0
+        var failed = false
     }
 
     /// The run in progress. Callbacks carry their run's id, so a stopped run's late output and exit are ignored.
     private var current: Run?
 
-    var canReply: Bool { !isRunning && sessionID != nil }
+    var hasConversation: Bool { sessionID != nil }
 
-    init() {
+    init(directory: URL) {
+        self.directory = directory
         // Answering a CLI that has just exited writes to a closed pipe. Ignore SIGPIPE so that write fails
         // quietly instead of the signal killing the app.
         signal(SIGPIPE, SIG_IGN)
+        if let data = try? Data(contentsOf: store), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+            items = saved.items
+            sessionID = saved.sessionID
+            costUSD = saved.costUSD
+        }
     }
 
+    /// Forgets the conversation, on disk too.
     func clear() {
         items = []
         sessionID = nil
@@ -90,25 +129,39 @@ final class ClaudeRunner: ObservableObject {
         lastError = nil
         permissionRequests = []
         allowAll = false
+        try? FileManager.default.removeItem(at: store)
     }
 
-    /// Start a fresh conversation in `directory`.
-    func start(prompt: String, label: String? = nil, in directory: URL, settings: Settings) {
+    /// Start a fresh conversation.
+    func start(prompt: String, label: String? = nil, settings: Settings) {
+        guard !isRunning else { return }
         clear()
-        run(prompt: prompt, label: label, in: directory, settings: settings, resume: nil)
+        run(prompt: prompt, label: label, settings: settings, resume: nil)
     }
 
-    /// Answer the assistant's question (the skills pause and ask) and continue the same session.
-    func reply(_ text: String, in directory: URL, settings: Settings) {
-        guard let sessionID else { return }
-        run(prompt: text, label: nil, in: directory, settings: settings, resume: sessionID)
+    /// Continue the conversation if there is one (the skills pause and ask; a saved one picks up where it stopped),
+    /// otherwise start one with `fresh`, which is the same message with the context a new conversation needs.
+    func send(_ text: String, label: String? = nil, fresh: String? = nil, settings: Settings) {
+        guard !isRunning else { return }
+        if let sessionID {
+            run(prompt: text, label: label, settings: settings, resume: sessionID)
+        } else {
+            run(prompt: fresh ?? text, label: label ?? text, settings: settings, resume: nil)
+        }
     }
 
     func stop() {
-        current?.process.terminate()
+        guard let run = current else { return }
+        run.process.terminate()
         current = nil
         isRunning = false
+        runningLabel = nil
         permissionRequests = []
+        append(Item(kind: .error, text: "Stopped."))
+        save()
+        onFinish?(Summary(label: run.label, costUSD: run.cost, seconds: Date().timeIntervalSince(run.started),
+                          failed: true, stopped: true, model: run.model))
+        onStateChange?()
     }
 
     /// Answers one of the assistant's permission requests. "Allow all" also answers every other open request.
@@ -122,24 +175,18 @@ final class ClaudeRunner: ObservableObject {
         }
     }
 
-    /// Appends an item, watching every line for the "not logged in" failure: it can arrive on stderr, in a
-    /// result, or as ordinary assistant text, and the banner has to show in all three cases.
     private func append(_ item: Item) {
-        let text = item.text
-        if text.contains("OAuth") || text.contains("/login")
-            || text.localizedCaseInsensitiveContains("authentication_error")
-            || text.localizedCaseInsensitiveContains("401") && text.localizedCaseInsensitiveContains("api error") {
-            needsLogin = true
-        }
+        if StreamParser.looksLikeLoginFailure(item.text) { needsLogin = true }
         items.append(item)
     }
 
-    private func run(prompt: String, label: String?, in directory: URL, settings: Settings, resume: String?) {
-        guard !isRunning else { return }
-        append(Item(kind: .user, text: prompt, label: label))
-        isRunning = true
-        lastError = nil
+    private func save() {
+        let saved = Saved(sessionID: sessionID, items: items, costUSD: costUSD)
+        guard let data = try? JSONEncoder().encode(saved) else { return }
+        try? data.write(to: store, options: .atomic)
+    }
 
+    nonisolated static func arguments(settings: Settings, directory: URL, resume: String?) -> [String] {
         // The prompt goes in on stdin as a stream-json message, so stdin stays open for permission answers.
         var arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                          "--permission-prompt-tool", "stdio",
@@ -153,7 +200,7 @@ final class ClaudeRunner: ObservableObject {
             arguments += ["--max-budget-usd", String(format: "%.2f", settings.maxBudgetUSD)]
         }
         // Every run, replies included: the skills are written for a terminal, so say where they are.
-        arguments += ["--append-system-prompt", Self.appContext]
+        arguments += ["--append-system-prompt", appContext]
         switch settings.commands {
         case .ask: break
         case .always: arguments += ["--allowedTools", "Bash"]
@@ -162,23 +209,36 @@ final class ClaudeRunner: ObservableObject {
         if let resume {
             arguments += ["--resume", resume]
         }
+        return arguments
+    }
+
+    private func run(prompt: String, label: String?, settings: Settings, resume: String?) {
+        guard !isRunning else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        append(Item(kind: .user, text: prompt, label: label))
+        isRunning = true
+        runningLabel = label ?? "Reply"
+        lastError = nil
+        needsLogin = false
 
         // A login shell so the app picks up the same PATH (and therefore the same `claude`) as Terminal. `exec`
         // makes claude replace the shell, so Stop terminates claude itself rather than only its parent shell.
         // RESEARCHER_PAL_CLAUDE points at a specific binary instead.
         let claude = ProcessInfo.processInfo.environment["RESEARCHER_PAL_CLAUDE"] ?? "claude"
-        let command = "exec " + ([claude] + arguments).map(Self.quote).joined(separator: " ")
+        let arguments = Self.arguments(settings: settings, directory: directory, resume: resume)
+        let command = "exec " + ([claude] + arguments).map(Shell.quote).joined(separator: " ")
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/zsh")
         task.arguments = ["-lc", command]
         task.currentDirectoryURL = directory
+        task.environment = Shell.inherited
 
         let input = Pipe(), out = Pipe(), err = Pipe()
         task.standardInput = input
         task.standardOutput = out
         task.standardError = err
 
-        let run = Run(process: task, input: input.fileHandleForWriting)
+        let run = Run(process: task, input: input.fileHandleForWriting, label: label ?? "Reply", model: settings.model)
         let id = run.id
         // The main queue is FIFO, so chunks are handled in the order they were read. An empty read is end of
         // file: remove the handler there, or Foundation keeps calling it with empty data.
@@ -202,13 +262,17 @@ final class ClaudeRunner: ObservableObject {
             current = run
             try task.run()
             send(["type": "user", "message": ["role": "user", "content": prompt]])
+            onStateChange?()
         } catch {
             current = nil
             out.fileHandleForReading.readabilityHandler = nil
             err.fileHandleForReading.readabilityHandler = nil
             isRunning = false
+            runningLabel = nil
             lastError = "Could not start claude: \(error.localizedDescription)"
             append(Item(kind: .error, text: lastError!))
+            onFinish?(Summary(label: run.label, costUSD: 0, seconds: 0, failed: true, stopped: false, model: run.model))
+            onStateChange?()
         }
     }
 
@@ -222,14 +286,14 @@ final class ClaudeRunner: ObservableObject {
             run.out.append(chunk)
         }
         // Whole lines only; at end of file, whatever is left is the last line.
-        let lines = isError ? Self.takeLines(from: &run.err, all: chunk.isEmpty)
-                            : Self.takeLines(from: &run.out, all: chunk.isEmpty)
+        let lines = isError ? StreamParser.takeLines(from: &run.err, all: chunk.isEmpty)
+                            : StreamParser.takeLines(from: &run.out, all: chunk.isEmpty)
         current = run
         if isError {
             let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { append(Item(kind: .error, text: text)) }
         } else {
-            lines.forEach { handle(line: $0.trimmingCharacters(in: .whitespaces)) }
+            lines.flatMap(StreamParser.parse(line:)).forEach(handle)
         }
         finishIfDone()
     }
@@ -240,103 +304,48 @@ final class ClaudeRunner: ObservableObject {
         finishIfDone()
     }
 
-    /// Splits complete lines off the front of `buffer`, decoding each one whole. With `all`, the unterminated
-    /// rest counts as a line too.
-    private static func takeLines(from buffer: inout Data, all: Bool) -> [String] {
-        var lines: [String] = []
-        while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-            lines.append(String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self))
-            buffer.removeSubrange(buffer.startIndex...newline)
-        }
-        if all, !buffer.isEmpty {
-            lines.append(String(decoding: buffer, as: UTF8.self))
-            buffer.removeAll()
-        }
-        return lines
-    }
-
-    private func handle(line: String) {
-        guard !line.isEmpty, let data = line.data(using: .utf8),
-              let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-
-        switch event["type"] as? String {
-        case "system":
-            if let id = event["session_id"] as? String { sessionID = id }
-        case "assistant":
-            guard let message = event["message"] as? [String: Any],
-                  let content = message["content"] as? [[String: Any]] else { return }
-            for part in content {
-                switch part["type"] as? String {
-                case "text":
-                    let text = (part["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !text.isEmpty { append(Item(kind: .assistant, text: text)) }
-                case "tool_use":
-                    append(Item(kind: .tool, text: Self.describe(tool: part)))
-                default:
-                    break
-                }
-            }
-        case "control_request":
-            guard let requestID = event["request_id"] as? String,
-                  let request = event["request"] as? [String: Any] else { return }
-            if request["subtype"] as? String == "can_use_tool" {
-                ask(requestID, request)
+    private func handle(_ event: StreamParser.Event) {
+        switch event {
+        case .session(let id):
+            sessionID = id
+        case .text(let text):
+            append(Item(kind: .assistant, text: text))
+        case .tool(let step):
+            append(Item(kind: .tool, text: step))
+        case .ask(let ask):
+            let pending = PermissionRequest(id: ask.requestID, title: ask.title, summary: ask.summary,
+                                            detail: ask.detail, tool: ask.tool, input: ask.input)
+            if allowAll {
+                respond(to: pending, allow: true, wasAsked: false)
             } else {
-                // Nothing else the CLI can ask a host for is needed here; say so rather than leave it waiting.
-                send(["type": "control_response", "response": [
-                    "subtype": "error", "request_id": requestID,
-                    "error": "Researcher Pal doesn't handle \(request["subtype"] as? String ?? "this request")."]])
+                permissionRequests.append(pending)
+                onStateChange?()
             }
-        case "control_cancel_request":
+        case .unsupported(let requestID, let subtype):
+            // Nothing else the CLI can ask a host for is needed here; say so rather than leave it waiting.
+            send(["type": "control_response", "response": [
+                "subtype": "error", "request_id": requestID,
+                "error": "Researcher Pal doesn't handle \(subtype)."]])
+        case .cancel(let requestID):
             // The CLI no longer needs an answer (the turn ended, say).
-            if let requestID = event["request_id"] as? String {
-                permissionRequests.removeAll { $0.id == requestID }
-            }
-        case "result":
+            permissionRequests.removeAll { $0.id == requestID }
+        case .result(let outcome):
             // The turn is over: closing stdin lets the CLI exit. A reply starts a new process with --resume.
             try? current?.input.close()
-            if let id = event["session_id"] as? String { sessionID = id }
-            costUSD = event["total_cost_usd"] as? Double ?? costUSD
-            // A failed API call (an expired login, say) still reports subtype "success"; is_error is what says
-            // the run failed.
-            let subtype = event["subtype"] as? String ?? "success"
-            let failed = event["is_error"] as? Bool == true || subtype != "success"
-            if failed {
-                var reasons = (event["errors"] as? [String]) ?? []
-                if let text = event["result"] as? String, !text.isEmpty { reasons.insert(text, at: 0) }
-                for reason in reasons {
-                    // The failure usually arrived as the assistant's last message already: show it once, as an error.
-                    if let last = items.last, last.kind == .assistant, last.text == reason {
-                        items.removeLast()
-                    }
-                    append(Item(kind: .error, text: reason))
+            if let id = outcome.sessionID { sessionID = id }
+            let spent = outcome.costUSD ?? 0
+            current?.cost = spent
+            current?.failed = outcome.failed
+            costUSD += spent
+            for reason in outcome.reasons {
+                // The failure usually arrived as the assistant's last message already: show it once, as an error.
+                if let last = items.last, last.kind == .assistant, last.text == reason {
+                    items.removeLast()
                 }
+                append(Item(kind: .error, text: reason))
             }
-            let turns = event["num_turns"] as? Int ?? 0
-            let summary = "\(turns) turn\(turns == 1 ? "" : "s") · $\(String(format: "%.2f", costUSD))"
-            append(Item(kind: failed ? .error : .result, text: (failed ? "Failed · " : "Done · ") + summary))
-        default:
-            break
-        }
-    }
-
-    private func ask(_ requestID: String, _ request: [String: Any]) {
-        let tool = request["tool_name"] as? String ?? "tool"
-        let input = request["input"] as? [String: Any] ?? [:]
-        // The title is the app's own plain question; the assistant's explanation (the CLI's description, or
-        // the command's) goes underneath, once.
-        let summary = Self.summary(tool: tool, input: input, display: request["display_name"] as? String)
-        let explanation = (request["description"] as? String) ?? (input["description"] as? String)
-        let pending = PermissionRequest(
-            id: requestID,
-            title: Self.title(tool: tool, input: input),
-            summary: summary,
-            detail: explanation == summary ? nil : explanation,
-            tool: tool, input: input)
-        if allowAll {
-            respond(to: pending, allow: true, wasAsked: false)
-        } else {
-            permissionRequests.append(pending)
+            let summary = "\(outcome.turns) turn\(outcome.turns == 1 ? "" : "s") · $\(String(format: "%.2f", spent))"
+            append(Item(kind: outcome.failed ? .error : .result, text: (outcome.failed ? "Failed · " : "Done · ") + summary))
         }
     }
 
@@ -351,6 +360,7 @@ final class ClaudeRunner: ObservableObject {
         } else {
             append(Item(kind: .error, text: "Declined: " + request.summary))
         }
+        onStateChange?()
     }
 
     /// Writes one JSON message to the CLI's stdin.
@@ -361,42 +371,28 @@ final class ClaudeRunner: ObservableObject {
         try? input.write(contentsOf: data)
     }
 
-    private static func title(tool: String, input: [String: Any]) -> String {
-        switch tool {
-        case "Bash": return "Run a command?"
-        case "Write", "Edit", "MultiEdit", "NotebookEdit": return "Change a file?"
-        case "Read", "Glob", "Grep": return "Read files outside this paper's folder?"
-        case "WebFetch", "WebSearch": return "Use the web?"
-        default: return "Use \(tool)?"
-        }
-    }
-
-    private static func summary(tool: String, input: [String: Any], display: String?) -> String {
-        for key in ["command", "file_path", "notebook_path", "path", "url", "query", "pattern"] {
-            if let value = input[key] as? String { return value }
-        }
-        if let data = try? JSONSerialization.data(withJSONObject: input, options: [.sortedKeys, .withoutEscapingSlashes]),
-           let json = String(data: data, encoding: .utf8), json != "{}" {
-            return "\(display ?? tool) \(json.prefix(400))"
-        }
-        return display ?? tool
-    }
-
     /// A run is over once the process has exited and both pipes have been read to the end, so the last lines
     /// of output (usually the result) are always shown before the run is marked finished.
     private func finishIfDone() {
         guard let run = current, run.openStreams == 0, let status = run.exitStatus else { return }
         current = nil
         isRunning = false
+        runningLabel = nil
         permissionRequests = []
+        var failed = run.failed
         if status != 0 && status != 15 && !needsLogin {
             lastError = "The assistant exited with status \(status)"
             append(Item(kind: .error, text: lastError!))
+            failed = true
         }
+        save()
+        onFinish?(Summary(label: run.label, costUSD: run.cost, seconds: Date().timeIntervalSince(run.started),
+                          failed: failed || needsLogin, stopped: false, model: run.model))
+        onStateChange?()
     }
 
     /// What the assistant needs to know to talk well inside the app rather than a terminal.
-    static let appContext = """
+    nonisolated static let appContext = """
     You are running inside Researcher Pal, a Mac app, not a terminal. Its purpose is to make a researcher's life \
     easier with explanations that are easy to read without losing any depth or nuance. Write every message that way: \
     open with the point in one or two plain sentences, then give the full detail underneath under short bold labels \
@@ -406,34 +402,10 @@ final class ClaudeRunner: ObservableObject {
     appears. The chat panel renders Markdown fully (headings, lists, tables, code, and math in $...$ or $$...$$), so \
     use structure that helps scanning, but keep each message focused on one thing and ask one question at a time, \
     waiting for the answer before the next. A paper's material is in the app's tabs: Concept map, Animations, \
-    Exercises, and Ideas (Sources for a case study). Point to those tabs by name. Don't list file paths, and don't \
+    Paper (the PDF), Exercises, Quiz, and Ideas (Sources for a case study). Point to those tabs by name. Don't list file paths, and don't \
     tell the person to open files in a browser or run commands in a terminal; run commands yourself when needed \
     (the app asks them for permission). The one exception: when they need to write code, name the single file to \
-    edit (e.g. exercises/02_mla/impl.py); they edit it in their own editor, and you offer to run its tests.
+    edit (e.g. exercises/02_mla/impl.py); they edit it in the Exercises tab, which has an editor and a Run tests button, and you offer to run its tests too.
     """
 
-    /// A step in plain words ("Read concept_graph.md", "Ran: run the exercise's tests"), not the raw tool call.
-    static func describe(tool part: [String: Any]) -> String {
-        let name = part["name"] as? String ?? "tool"
-        let input = part["input"] as? [String: Any] ?? [:]
-        let string = { (key: String) in (input[key] as? String).map { String($0.prefix(110)) } }
-        let file = { (key: String) in string(key).map { URL(fileURLWithPath: $0).lastPathComponent } }
-        switch name {
-        case "Read": return "Read " + (file("file_path") ?? "a file")
-        case "Write": return "Wrote " + (file("file_path") ?? "a file")
-        case "Edit", "MultiEdit", "NotebookEdit": return "Edited " + (file("file_path") ?? file("notebook_path") ?? "a file")
-        case "Bash": return string("description").map { "Ran: " + $0 } ?? "Ran a command"
-        case "Glob", "Grep": return "Searched files" + (string("pattern").map { " for " + $0 } ?? "")
-        case "Skill": return "Opened the " + (string("skill") ?? "") + " skill"
-        case "WebSearch": return "Searched the web: " + (string("query") ?? "")
-        case "WebFetch": return "Read " + (string("url").flatMap { URL(string: $0)?.host } ?? "a web page")
-        case "TodoWrite": return "Updated its plan"
-        case "Task", "Agent": return "Started a helper" + (string("description").map { ": " + $0 } ?? "")
-        default: return name
-        }
-    }
-
-    private static func quote(_ argument: String) -> String {
-        "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
 }

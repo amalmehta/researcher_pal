@@ -29,3 +29,5 @@ must be quoted in the report, because the whole method rests on never inventing 
   it cannot tell you whether the material actually teaches a human.
 - Scope was bounded (concept map, three exercises, stuck points) so runs stay comparable. Animations,
   test harnesses and the cross-paper knowledge graph are not exercised here.
+  The tutor loop has its own, separate protocol with mechanical scoring in [`tutor/README.md`](tutor/README.md)
+  (built, not yet run); this rubric doesn't apply to it.

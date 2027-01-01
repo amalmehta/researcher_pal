@@ -41,7 +41,13 @@ const STEPS = [
   { caption: "A new vertex arrives with $m$ edges. It links to vertex $i$ with probability $\\Pi(k_i) = k_i / \\sum_j k_j$ (bars), picking $m$ different vertices.", duration: 4.5 },
   { caption: "Repeat. Vertices that got links early keep attracting more: circle size shows degree, and the ranked degrees grow a long tail.", duration: 5 },
   { caption: "Now count degrees in a network of 20,000 vertices. On log-log axes $P(k)$ lies along a line of slope $-3$: the paper's $P(k) = 2m^2/k^3$.", duration: 4 },
-  { caption: "Model A (red) keeps growth but attaches uniformly. Its tail bends down and there are no hubs. Growth alone isn't enough; set Attachment to 1 to see the network.", duration: 4 },
+  { caption: "Model A (red) keeps growth but attaches uniformly. Its tail bends down and there are no hubs. Growth alone isn't enough; set Attachment to 1 to see the network.", duration: 4,
+    predict: {
+      question: "Next: keep the growth, but let each new vertex link to existing vertices uniformly at random (model A). What happens to the tail of $P(k)$?",
+      options: ["Still a straight line, just steeper", "It bends down: no power law and no hubs", "A straight line with even bigger hubs"],
+      answer: 1,
+      explain: "¶9 and Fig. 2B: with uniform attachment $P(k)$ decays exponentially. Old vertices still get a head start, but nothing compounds it, so no hubs form. Both ingredients are needed.",
+    } },
 ];
 
 const BA_CACHE = {};
