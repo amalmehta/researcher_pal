@@ -17,14 +17,44 @@ enum AppPaths {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/skills", isDirectory: true)
     }
 
+    /// The copy of the skills' scripts built into the app (make_app.sh puts them there). The app's own calls use
+    /// it, so they never reach into wherever the skills are linked from: a checkout under Desktop, Documents or
+    /// Downloads makes macOS ask for access, and until that is answered a script there just waits.
+    static var bundledSkills: URL? {
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return nil }
+        return Bundle.main.resourceURL?.appendingPathComponent("skills", isDirectory: true)
+    }
+
     static func script(_ name: String, skill: String = "researcher-pal") -> URL {
-        skills.appendingPathComponent(skill).appendingPathComponent("scripts").appendingPathComponent(name)
+        let overridden = !(ProcessInfo.processInfo.environment["RESEARCHER_PAL_SKILLS"] ?? "").isEmpty
+        return script(name, skill: skill, installed: skills, bundled: overridden ? nil : bundledSkills) {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
+    }
+
+    /// The bundled copy when it has the script, otherwise the installed one.
+    static func script(_ name: String, skill: String, installed: URL, bundled: URL?, exists: (URL) -> Bool) -> URL {
+        let path = { (root: URL) in root.appendingPathComponent(skill).appendingPathComponent("scripts").appendingPathComponent(name) }
+        if let bundled, exists(path(bundled)) { return path(bundled) }
+        return path(installed)
+    }
+
+    /// The folder under the home directory that macOS guards (Desktop, Documents, Downloads) and that `url`
+    /// really lives in once links are followed, if any. Reading the link itself needs no permission.
+    static func protectedFolder(holding url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
+        let real = url.resolvingSymlinksInPath().standardizedFileURL.path
+        for name in ["Desktop", "Documents", "Downloads"] {
+            if real.hasPrefix(home.appendingPathComponent(name).path + "/") { return name }
+        }
+        return nil
     }
 
     static var knowledgeGraph: URL { home.appendingPathComponent("knowledge_graph.md") }
     static var writing: URL { home.appendingPathComponent("writing", isDirectory: true) }
     static var review: URL { home.appendingPathComponent("review.json") }
     static var runHistory: URL { home.appendingPathComponent(".rp-runs.json") }
+    static var spending: URL { home.appendingPathComponent(".rp-spending.json") }
+    static var comparisons: URL { home.appendingPathComponent("comparisons", isDirectory: true) }
 }
 
 /// Runs a command in a login shell, so `python3`, `claude` and `tectonic` are the ones Terminal finds.

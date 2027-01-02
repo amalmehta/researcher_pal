@@ -20,6 +20,16 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ResearcherPal"
 
+# The skills' scripts travel inside the app, so its own calls (knowledge graph, downloads, checks) never depend on
+# where the skills are linked from. Claude Code still reads the installed skills itself.
+echo "== bundling the skills' scripts"
+for skill in ../skills/*/; do
+  [ -d "$skill/scripts" ] || continue
+  mkdir -p "$APP/Contents/Resources/skills/$(basename "$skill")"
+  cp -R "$skill/scripts" "$APP/Contents/Resources/skills/$(basename "$skill")/scripts"
+done
+find "$APP/Contents/Resources/skills" -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
+
 echo "== drawing the icon"
 ICONSET="build/AppIcon.iconset"
 rm -rf "$ICONSET"
@@ -42,8 +52,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>ResearcherPal</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>VERSION_HERE</string>
+  <key>CFBundleVersion</key><string>BUILD_HERE</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>MIT licensed</string>
@@ -58,6 +68,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+# The version is the newest v* tag (1.0 without one); the build number counts commits.
+VERSION="${RP_VERSION:-$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null | sed 's/^v//')}"
+BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+sed -i '' -e "s/VERSION_HERE/${VERSION:-1.0}/" -e "s/BUILD_HERE/${BUILD}/" "$APP/Contents/Info.plist"
 
 # Ad-hoc signature: enough for this Mac, not for distribution.
 codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "   (codesign skipped)"

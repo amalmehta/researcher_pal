@@ -27,7 +27,7 @@ struct ResearcherPalApp: App {
                 Button("Check Setup…") { NotificationCenter.default.post(name: .checkSetup, object: nil) }
             }
         }
-        Settings { SettingsView() }
+        Settings { SettingsView().environmentObject(center) }
     }
 }
 
@@ -51,7 +51,17 @@ struct ContentView: View {
     @State private var error: String?
     @State private var showSetup = false
     @State private var showNewWriting = false
+    @State private var search = ""
+    /// Where to land in a paper opened from Today or a search result, and a count that makes it land again.
+    @State private var destination: (paper: String, place: PaperDestination)?
+    @State private var visit = 0
+    @State private var comparisons = Comparison.all()
+    @AppStorage("model") private var model = ClaudeRunner.defaultModel
+    @AppStorage("permissionMode") private var permissionMode = "acceptEdits"
+    @AppStorage("commands") private var commands = ClaudeRunner.CommandPolicy.ask.rawValue
+    @AppStorage("maxBudgetUSD") private var maxBudget = 10.0
 
+    private var selectedComparison: Comparison? { comparisons.first { $0.id == selection } }
     private var selected: Paper? { library.papers.first { $0.id == selection } }
     private var selectedProject: WritingProject? { library.projects.first { $0.id == selection } }
 
@@ -65,6 +75,15 @@ struct ContentView: View {
             }
         }
         .navigationTitle("Researcher Pal")
+        .searchable(text: $search, placement: .sidebar, prompt: "Search your library")
+        .onChange(of: selection) { _, new in
+            // Picking something in the sidebar ends a search and forgets where the last jump landed.
+            if let new, destination?.paper != new { destination = nil }
+        }
+        .onChange(of: library.revision) { _, _ in
+            let found = Comparison.all()
+            if found != comparisons { comparisons = found }
+        }
         .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $dropTargeted) { providers in
             handleDrop(providers)
         }
@@ -78,7 +97,7 @@ struct ContentView: View {
                 selection = project.id
             }
         }
-        .alert("Couldn't add that paper", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("That didn't work", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) { error = nil }
         } message: { Text(error ?? "") }
         .onAppear {
@@ -88,22 +107,32 @@ struct ContentView: View {
                 library.seedKnowledgeGraph(for: directory)
             }
             setup.run(python: python)
+            if selection == nil, !library.papers.isEmpty { selection = TodayView.selectionID }
         }
     }
 
     @ViewBuilder private var detail: some View {
-        if selection == CareerView.selectionID {
+        if !search.trimmingCharacters(in: .whitespaces).isEmpty {
+            SearchResultsView(query: search.trimmingCharacters(in: .whitespaces), open: open)
+        } else if selection == TodayView.selectionID {
+            TodayView(openReview: { selection = ReviewView.selectionID }, open: open)
+        } else if let selectedComparison {
+            CompareView(comparison: selectedComparison, runner: center.runner(for: selectedComparison.directory))
+                .id(selectedComparison.id)
+        } else if selection == CareerView.selectionID {
             CareerView(runner: center.runner(for: CareerView.folder))
         } else if selection == KnowledgeGraphView.selectionID {
             KnowledgeGraphView(open: open)
         } else if selection == ReviewView.selectionID {
-            ReviewView(open: open)
+            ReviewView(open: open, mark: mark)
         } else if let selectedProject {
             WritingView(project: selectedProject, runner: center.runner(for: selectedProject.directory))
                 .id(selectedProject.id)
         } else if let selected {
-            PaperView(paper: selected, runner: center.runner(for: selected.directory))
-                .id(selected.id)
+            PaperView(paper: selected, runner: center.runner(for: selected.directory),
+                      start: destination?.paper == selected.id ? destination?.place : nil,
+                      compare: { other in compare(selected, with: other) })
+                .id(selected.id + "#\(visit)")
         } else {
             EmptyLibraryView(dropTargeted: dropTargeted)
         }
@@ -114,6 +143,39 @@ struct ContentView: View {
         let path = folder.standardizedFileURL.path
         if let paper = library.papers.first(where: { $0.directory.standardizedFileURL.path == path }) {
             selection = paper.id
+        }
+    }
+
+    /// Opens a paper at a tab (and exercise), from Today or a search result.
+    private func open(_ paper: Paper, at place: PaperDestination?) {
+        search = ""
+        destination = place.map { (paper.id, $0) }
+        visit += 1
+        selection = paper.id
+    }
+
+    /// Has a paper's tutor mark an answer typed on a review card, and shows that paper's conversation.
+    private func mark(_ folder: URL, _ prompt: String) {
+        let path = folder.standardizedFileURL.path
+        guard let paper = library.papers.first(where: { $0.directory.standardizedFileURL.path == path }) else { return }
+        let runner = center.runner(for: paper.directory)
+        guard !runner.isRunning else { return }
+        let settings = ClaudeRunner.Settings(model: model, permissionMode: permissionMode,
+                                             commands: ClaudeRunner.CommandPolicy(rawValue: commands) ?? .ask,
+                                             maxBudgetUSD: maxBudget, extraDirectories: [AppPaths.home])
+        runner.send(prompt, label: "Mark my answer", fresh: prompt, settings: settings)
+        open(paper, at: nil)
+    }
+
+    private func compare(_ a: Paper, with b: Paper) {
+        Comparison.create(a, b) { result in
+            switch result {
+            case .success(let comparison):
+                comparisons = Comparison.all()
+                selection = comparison.id
+            case .failure(let problem):
+                error = problem.localizedDescription
+            }
         }
     }
 
@@ -132,6 +194,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             List(selection: $selection) {
                 Section {
+                    Label("Today", systemImage: "sun.max").tag(TodayView.selectionID)
                     reviewRow.tag(ReviewView.selectionID)
                     Label("Knowledge graph", systemImage: "point.3.connected.trianglepath.dotted").tag(KnowledgeGraphView.selectionID)
                     Label("Career fit", systemImage: "sparkles").tag(CareerView.selectionID)
@@ -142,6 +205,21 @@ struct ContentView: View {
                 if library.papers.contains(where: { $0.kind == .caseStudy }) {
                     Section("Case studies") {
                         ForEach(library.papers.filter { $0.kind == .caseStudy }, content: row)
+                    }
+                }
+                if !comparisons.isEmpty {
+                    Section("Comparisons") {
+                        ForEach(comparisons) { comparison in
+                            Label(comparison.title, systemImage: "rectangle.split.2x1").lineLimit(2)
+                                .tag(comparison.id)
+                                .contextMenu {
+                                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([comparison.directory]) }
+                                    Button("Move to Trash", role: .destructive) {
+                                        try? FileManager.default.trashItem(at: comparison.directory, resultingItemURL: nil)
+                                        comparisons = Comparison.all()
+                                    }
+                                }
+                        }
                     }
                 }
                 Section("Writing") {
@@ -183,6 +261,10 @@ struct ContentView: View {
                     Text("or drop one anywhere").foregroundStyle(.tertiary)
                 }
                 .font(.caption)
+                if let spent = center.spendingSummary {
+                    Text(spent).font(.caption2).foregroundStyle(.tertiary)
+                        .help("What every run in the app has cost this month, as Claude Code reported it. Settings shows earlier months.")
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
         }
@@ -231,10 +313,10 @@ struct ContentView: View {
                 } else if !paper.exercises.isEmpty {
                     // How far through the exercises, at a glance.
                     HStack(spacing: 7) {
-                        ProgressView(value: Double(paper.passedExercises), total: Double(paper.exercises.count))
+                        ProgressView(value: Double(paper.passedExercises), total: Double(paper.required.count))
                             .progressViewStyle(.linear).frame(width: 54)
-                            .tint(paper.passedExercises == paper.exercises.count ? .green : .accentColor)
-                        Text("\(paper.passedExercises) of \(paper.exercises.count) exercises")
+                            .tint(paper.passedExercises == paper.required.count ? .green : .accentColor)
+                        Text("\(paper.passedExercises) of \(paper.required.count) exercises")
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -245,6 +327,12 @@ struct ContentView: View {
         .help(paper.title)
         .tag(paper.id)
         .contextMenu {
+            let others = library.papers.filter { $0.isLearned && $0.id != paper.id }
+            if paper.isLearned, !others.isEmpty {
+                Menu("Compare with") {
+                    ForEach(others) { other in Button(other.title) { compare(paper, with: other) } }
+                }
+            }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([paper.directory]) }
             Button("Move to Trash", role: .destructive) { try? library.delete(paper) }
         }
@@ -339,15 +427,30 @@ struct CompactLabel: LabelStyle {
 struct PaperView: View {
     let paper: Paper
     @ObservedObject var runner: ClaudeRunner
+    /// Starts a comparison with another paper.
+    var compare: ((Paper) -> Void)?
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var center: RunCenter
     @AppStorage("model") private var model = ClaudeRunner.defaultModel
     @AppStorage("permissionMode") private var permissionMode = "acceptEdits"
     @AppStorage("commands") private var commands = ClaudeRunner.CommandPolicy.ask.rawValue
+    @State private var needsCommands = false
     @AppStorage("maxBudgetUSD") private var maxBudget = 10.0
-    @State private var tab = Tab.overview
+    @State private var tab: Tab
     @State private var animation: URL?
     @State private var exercise: URL?
+    /// Parts a paper analyzed by an older version lacks, and topics it builds on that aren't learned yet.
+    @State private var missingParts: [String] = []
+    @State private var prerequisites: [Prerequisite] = []
+    @State private var explaining = false
+
+    init(paper: Paper, runner: ClaudeRunner, start: PaperDestination? = nil, compare: ((Paper) -> Void)? = nil) {
+        self.paper = paper
+        self.runner = runner
+        self.compare = compare
+        _tab = State(initialValue: start?.tab ?? .overview)
+        _exercise = State(initialValue: start?.exercise)
+    }
     @State private var replyText = ""
     @State private var exporting = false
     @State private var exportError: String?
@@ -381,10 +484,12 @@ struct PaperView: View {
     private var tutoring: Bool { runner.items.first?.label == Self.tutorLabel && runner.hasConversation }
     private static let tutorLabel = "Learn with a tutor"
     private static let analyzeLabel = "Analyze this paper"
+    private static let updateLabel = "Bring up to date"
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let label = runner.interruptedLabel, !runner.isRunning { interrupted(label) }
             Divider()
             HSplitView {
                 VStack(spacing: 0) {
@@ -400,15 +505,55 @@ struct PaperView: View {
                 }
             }
         }
+        .alert("This needs to run commands", isPresented: $needsCommands) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(Self.needsCommandsMessage) }
         .alert("Couldn't make the breakdown", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
             Button("OK", role: .cancel) { exportError = nil }
         } message: { Text(exportError ?? "") }
         .onAppear {
             showChat = runner.isRunning || !runner.permissionRequests.isEmpty
             pages = PaperPDFView.pageCount(of: paper.pdf)
+            lookUp()
         }
-        .onChange(of: runner.isRunning) { _, running in if running { showChat = true } }
+        .onChange(of: runner.isRunning) { _, running in
+            if running { showChat = true } else { lookUp() }
+        }
+        .sheet(isPresented: $explaining) {
+            ExplainBackSheet(paper: paper) { id, name, text in
+                let ask = ExplainBackSheet.prompt(directory: paper.directory, id: id, name: name, explanation: text)
+                runner.send(ask, label: "Mark my explanation of \(name)", fresh: ask, settings: settings)
+                showChat = true
+            }
+        }
         .onChange(of: tab) { _, _ in selectedText = ""; jumpProblem = nil }
+    }
+
+    /// What the paper lacks and what it needs first: two quick local checks, no assistant run.
+    private func lookUp() {
+        guard paper.isLearned else { return }
+        PaperUpkeep.fetchMissingParts(for: paper) { missingParts = $0 }
+        PaperUpkeep.fetchPrerequisites(for: paper) { prerequisites = $0 }
+    }
+
+    /// The app quit in the middle of a run: offer to pick it up in the same conversation.
+    private func interrupted(_ label: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
+            Text(runner.canResume
+                 ? "“\(label)” was cut short when the app quit. What it had written is kept."
+                 : "“\(label)” was cut short before it got going, so there is nothing to resume. Start it again.")
+                .font(.callout).lineLimit(2)
+            Spacer()
+            if runner.canResume {
+                Button("Resume") { runner.resumeInterrupted(settings: settings); showChat = true }
+                    .buttonStyle(.borderedProminent)
+                    .help("Continues in the same conversation, from what is already written")
+            }
+            Button("Dismiss") { runner.dismissInterruption() }
+        }
+        .padding(.horizontal, 22).padding(.vertical, 8)
+        .background(Color.orange.opacity(0.12))
     }
 
     private var header: some View {
@@ -455,7 +600,7 @@ struct PaperView: View {
         else if !paper.isLearned { parts.append(paper.kind == .caseStudy ? "not built yet" : "not analyzed yet") }
         else {
             if !paper.animations.isEmpty { parts.append("\(paper.animations.count) animation\(paper.animations.count == 1 ? "" : "s")") }
-            if !paper.exercises.isEmpty { parts.append("\(paper.passedExercises) of \(paper.exercises.count) exercises passed") }
+            if !paper.exercises.isEmpty { parts.append("\(paper.passedExercises) of \(paper.required.count) exercises passed") }
         }
         return parts.joined(separator: " · ")
     }
@@ -489,6 +634,14 @@ struct PaperView: View {
                 Menu {
                     if tutoring {
                         Button("Start the tutor over") { tutor(fresh: true) }
+                    }
+                    if paper.isLearned {
+                        Button("Explain a concept back…") { explaining = true }
+                        if !missingParts.isEmpty {
+                            Button("Bring up to date") { bringUpToDate() }
+                        }
+                        Button("Save as a web page…") { download(asWebPage: true) }
+                        Divider()
                     }
                     if paper.kind == .paper {
                         Button("Suggest improvements") { improve() }.disabled(!paper.isLearned)
@@ -636,11 +789,11 @@ struct PaperView: View {
         if !paper.exercises.isEmpty {
             page += ["## Where you are", ""]
             let passed = paper.passedExercises
-            if passed == paper.exercises.count {
+            if passed == paper.required.count {
                 page.append("- **All \(passed) exercises passed.** Take the quiz again to see what changed, and look at Ideas for what to explore next.")
             } else {
                 let next = paper.nextExercise.map { Self.title(ofExercise: $0.appendingPathComponent("README.md")) } ?? ""
-                page.append("- **\(passed) of \(paper.exercises.count) exercises passed.** Next: \(next), in the Exercises tab.")
+                page.append("- **\(passed) of \(paper.required.count) exercises passed.** Next: \(next), in the Exercises tab.")
             }
             if let quiz = Quiz.load(in: paper.directory) {
                 if let before = quiz.before, let after = quiz.latestAfter {
@@ -652,6 +805,21 @@ struct PaperView: View {
                 }
             }
             page.append("")
+        }
+        if !prerequisites.isEmpty {
+            page += ["## Worth knowing first", "",
+                     "This paper builds on \(prerequisites.count == 1 ? "a topic" : "\(prerequisites.count) topics") you haven't learned yet. It still explains each one; these are where to go for more.", ""]
+            for topic in prerequisites.prefix(8) {
+                let where_ = topic.covers.isEmpty ? "no other paper in your library covers it"
+                    : "covered in " + topic.covers.map { "*\($0.title)*" }.joined(separator: ", ")
+                page.append("- **\(topic.title)**: \(where_).")
+            }
+            if prerequisites.count > 8 { page.append("- …and \(prerequisites.count - 8) more, in the Knowledge graph.") }
+            page.append("")
+        }
+        if !missingParts.isEmpty {
+            page += ["## Made by an older version", "",
+                     "This paper was analyzed before some parts existed, so it lacks \(PaperUpkeep.sentence(missingParts)). **More ▸ Bring up to date** adds just those, without redoing the analysis or touching your work.", ""]
         }
         page += ["## Where to go next", ""]
         page.append("- **Concept map:** every idea and equation, as a map of cards; click one to see what it builds on. Click a Source line to open the paper at that place.")
@@ -768,13 +936,13 @@ struct PaperView: View {
         return readme.deletingLastPathComponent().lastPathComponent.replacingOccurrences(of: "_", with: " ")
     }
 
-    private func download() {
+    private func download(asWebPage: Bool = false) {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
+        panel.allowedContentTypes = [asWebPage ? .html : .pdf]
         panel.canCreateDirectories = true
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         let safeTitle = paper.title.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
-        panel.nameFieldStringValue = "\(safeTitle) - breakdown.pdf"
+        panel.nameFieldStringValue = "\(safeTitle) - breakdown." + (asWebPage ? "html" : "pdf")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         exporting = true
         Breakdown.export(paper, to: url) { result in
@@ -818,7 +986,14 @@ struct PaperView: View {
     /// Builds the paper's material in one go: no pause for questions and no tutoring (that's "Learn with a tutor",
     /// afterwards), and done only when the skill's checker passes. It waits its turn if another paper is being
     /// analyzed.
+    /// Building or updating a paper's material can't be done without commands (fetching the paper, running the
+    /// checker and the exercises' tests), so with commands switched off it is refused here, before it costs anything.
+    static let needsCommandsMessage = "Building or updating a paper's material runs the skill's own checks and the exercises' tests. Commands are set to Never in Settings, so this would stop before writing anything. Change that setting to “Ask me each time” or “Run without asking”, then try again."
+
+    static func canBuild(commands: String) -> Bool { commands != ClaudeRunner.CommandPolicy.never.rawValue }
+
     private func analyze() {
+        guard Self.canBuild(commands: commands) else { needsCommands = true; return }
         // The downloaded or dropped PDF when there is one; otherwise what was typed, for the skill to fetch.
         let target = paper.hasPDF ? paper.directory.appendingPathComponent("paper.pdf").path : (paper.source ?? "this paper")
         let provenance = FileManager.default.fileExists(atPath: paper.directory.appendingPathComponent("source.json").path)
@@ -837,6 +1012,23 @@ struct PaperView: View {
         should know about the paper, including any equation you could only partly read.
         """
         center.enqueue(.init(directory: paper.directory, title: paper.title, prompt: prompt, label: Self.analyzeLabel,
+                             settings: settings, pages: pages))
+        showChat = true
+    }
+
+    /// Adds only what an older analysis lacks (the skill's own section says how), as an unattended job.
+    private func bringUpToDate() {
+        guard Self.canBuild(commands: commands) else { needsCommands = true; return }
+        let prompt = """
+        Use the researcher-pal skill's section "Bringing an older paper up to date" on the material in \
+        \(paper.directory.path). It was analyzed by an older version and lacks: \(PaperUpkeep.sentence(missingParts)). \
+        Run check_learning.py on the folder with --missing to confirm, then write only the missing parts from the \
+        existing concept map and the paper. Don't redo the analysis, don't rewrite entries that are there, and \
+        don't touch my exercise work, progress.json or quiz results. My knowledge graph is \
+        \(AppPaths.knowledgeGraph.path). It's done when --missing lists nothing and check_learning.py reports no \
+        FAIL. Then tell me in a few lines what you added.
+        """
+        center.enqueue(.init(directory: paper.directory, title: paper.title, prompt: prompt, label: Self.updateLabel,
                              settings: settings, pages: pages))
         showChat = true
     }
@@ -1013,10 +1205,31 @@ struct SettingsView: View {
             TextField("Python", text: $python, prompt: Text("python3"))
             Text("Used for the Run tests button when a paper doesn't name its own interpreter, e.g. python3.11 or a full path.")
                 .font(.caption).foregroundStyle(.secondary)
+            SpendingSummary()
             Text("Runs use the Claude Code login already on this Mac, so there is no API key to set. File ▸ Check Setup… shows what's installed.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
         .frame(width: 480)
+    }
+}
+
+/// What the app's runs have cost, month by month, newest first.
+struct SpendingSummary: View {
+    @EnvironmentObject private var center: RunCenter
+
+    var body: some View {
+        let months = center.spending.sorted { $0.key > $1.key }.prefix(6)
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Spent").font(.callout.weight(.medium))
+            if months.isEmpty {
+                Text("Nothing recorded yet. Every run's cost is added here when it ends.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(Array(months), id: \.key) { month, spend in
+                Text(String(format: "%@: $%.2f over %d run%@", month, spend.usd, spend.runs, spend.runs == 1 ? "" : "s"))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
     }
 }

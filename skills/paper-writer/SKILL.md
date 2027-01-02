@@ -92,6 +92,9 @@ open facts. Only confirmed claims go into the paper.
    than 180 days old, or the rules are for an earlier cycle than the one the researcher is submitting to, the
    profile is only a starting point: re-read the official call before relying on any rule in it, and tell the
    researcher which cycle and date the rules come from.
+   `python3 scripts/check_venues.py` lists the built-in profiles checked more than 60 days ago; with `--online`
+   it also reports when next year's call is already up at the profile's Source URL. A monthly workflow runs it
+   and opens an issue; it never edits a profile.
 2. **Always re-check the live rules**: fetch the current CFP, author guide and AI/LLM policy from the venue's
    own site, and download the official template. Profiles are dated snapshots, and rules change every
    cycle. If the current cycle's CFP isn't published yet, say so and use the latest official one,

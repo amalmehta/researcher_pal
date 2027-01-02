@@ -83,16 +83,23 @@ final class SetupCheck: ObservableObject {
         }
 
         let skills = ["researcher-pal", "paper-writer", "paper-ideas", "career-fit"]
-        let missingSkills = skills.filter { !FileManager.default.fileExists(atPath: AppPaths.skills.appendingPathComponent($0).appendingPathComponent("SKILL.md").path) }
-        let oldSkills = !FileManager.default.fileExists(atPath: AppPaths.script("knowledge_graph.py").path)
-        if !missingSkills.isEmpty {
-            set("skills", .failed, "Not installed: \(missingSkills.joined(separator: ", ")).",
-                fix: "From the repo: link each folder in skills/ into ~/.claude/skills (docs/INSTRUCTIONS.md has the command).")
-        } else if oldSkills {
-            set("skills", .warning, "Installed, but an older version: the knowledge graph script is missing.",
-                fix: "Update the repo the skills are linked from (git pull).")
+        if let folder = AppPaths.protectedFolder(holding: AppPaths.skills.appendingPathComponent("researcher-pal")) {
+            // Looking inside would itself make macOS ask, so this goes by the link alone. The app's own scripts
+            // are built in; Claude Code reads the skills from where they are linked.
+            set("skills", .warning, "Linked from your \(folder) folder. macOS asks once whether Researcher Pal may read \(folder); until you answer, a run that needs the skills waits.",
+                fix: "Allow it when asked, or keep the checkout outside Desktop, Documents and Downloads and link the skills again.")
         } else {
-            set("skills", .ok, "All four are installed.")
+            let missingSkills = skills.filter { !FileManager.default.fileExists(atPath: AppPaths.skills.appendingPathComponent($0).appendingPathComponent("SKILL.md").path) }
+            let oldSkills = !FileManager.default.fileExists(atPath: AppPaths.script("knowledge_graph.py").path)
+            if !missingSkills.isEmpty {
+                set("skills", .failed, "Not installed: \(missingSkills.joined(separator: ", ")).",
+                    fix: "From the repo: link each folder in skills/ into ~/.claude/skills (docs/INSTRUCTIONS.md has the command).")
+            } else if oldSkills {
+                set("skills", .warning, "Installed, but an older version: the knowledge graph script is missing.",
+                    fix: "Update the repo the skills are linked from (git pull).")
+            } else {
+                set("skills", .ok, "All four are installed.")
+            }
         }
         finish()
 

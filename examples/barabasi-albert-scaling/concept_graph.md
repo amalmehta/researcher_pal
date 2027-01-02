@@ -389,7 +389,8 @@ doesn't change as the network keeps growing.
 - **Source:** ¶10 (E6), Fig. 2C
 - **Depends on:** [ba_model](#ba_model-the-growth-and-preferential-attachment-model), [differential_equations](#differential_equations-rate-equations)
 - **Animation:** [animations/degree_growth_law.html](animations/degree_growth_law.html)
-- **Exercise:** `exercises/02_derive_degree_exponent/` (worked problem), `exercises/03_final_scale_free/` (measured)
+- **Exercise:** `exercises/02_derive_degree_exponent/` (worked problem), `exercises/03_final_scale_free/` (measured),
+  `exercises/04_starting_edges/` (stretch, optional: the law without the $\sum_j k_j \approx 2mt$ shortcut)
 
 **Intuition.** A vertex's growth rate is proportional to its degree, so every vertex's degree grows like $\sqrt{t}$, and the head start
 of early vertices never goes away.

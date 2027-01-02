@@ -12,6 +12,38 @@ struct RunRecord: Codable, Equatable {
     var date: String
 }
 
+/// What one calendar month's runs cost, every kind of run included.
+struct MonthSpend: Codable, Equatable {
+    var usd: Double = 0
+    var runs: Int = 0
+}
+
+enum Spending {
+    /// "2026-12" for a "2026-12-31" day.
+    static func month(of day: String) -> String { String(day.prefix(7)) }
+
+    static func adding(_ usd: Double, on day: String, to ledger: [String: MonthSpend]) -> [String: MonthSpend] {
+        guard usd > 0 else { return ledger }
+        var ledger = ledger
+        var entry = ledger[month(of: day)] ?? MonthSpend()
+        entry.usd += usd
+        entry.runs += 1
+        ledger[month(of: day)] = entry
+        return ledger
+    }
+
+    /// "$4.12 this month over 9 runs", or nil when nothing has been spent this month.
+    static func summary(_ ledger: [String: MonthSpend], today: String) -> String? {
+        guard let entry = ledger[month(of: today)], entry.runs > 0 else { return nil }
+        return String(format: "$%.2f this month over %d run%@", entry.usd, entry.runs, entry.runs == 1 ? "" : "s")
+    }
+
+    /// "9 min" or "45 s".
+    static func duration(_ seconds: Double) -> String {
+        seconds < 90 ? "\(max(1, Int(seconds.rounded()))) s" : "\(Int((seconds / 60).rounded())) min"
+    }
+}
+
 /// "About $1.20–$2.10 and 9–14 minutes", worked out from past runs of the same kind.
 struct RunEstimate: Equatable {
     var lowUSD: Double
@@ -59,6 +91,8 @@ final class RunCenter: ObservableObject {
 
     @Published private(set) var queue: [Job] = []
     @Published private(set) var history: [RunRecord] = []
+    /// What every run has cost, by month ("2026-12"), so the total is known rather than guessed.
+    @Published private(set) var spending: [String: MonthSpend] = [:]
     /// Folders with a run in progress, and those waiting for an answer to a permission request.
     @Published private(set) var running: Set<String> = []
     @Published private(set) var waiting: Set<String> = []
@@ -75,7 +109,11 @@ final class RunCenter: ObservableObject {
            let saved = try? JSONDecoder().decode([RunRecord].self, from: data) {
             history = saved
         }
-        if Bundle.main.bundleIdentifier != nil {
+        if let data = try? Data(contentsOf: AppPaths.spending),
+           let saved = try? JSONDecoder().decode([String: MonthSpend].self, from: data) {
+            spending = saved
+        }
+        if Bundle.main.bundleURL.pathExtension == "app" {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
     }
@@ -135,6 +173,12 @@ final class RunCenter: ObservableObject {
 
     private func finished(_ summary: ClaudeRunner.Summary, in directory: URL) {
         let wasJob = active.map { key($0.directory) == key(directory) } ?? false
+        spent(summary.costUSD)
+        // A resumed analysis finishes outside the queue, but what it built is recorded the same way.
+        if !wasJob, !summary.failed, summary.label.hasPrefix(ClaudeRunner.resumePrefix) {
+            onJobFinished?(directory)
+            notify(title: "\(summary.label.dropFirst(ClaudeRunner.resumePrefix.count)): done", body: Self.cost(summary))
+        }
         if wasJob, let job = active {
             active = nil
             if !summary.failed {
@@ -144,11 +188,26 @@ final class RunCenter: ObservableObject {
             }
             if !summary.stopped {
                 notify(title: summary.failed ? "\(job.label) didn't finish" : "\(job.label): done",
-                       body: job.title)
+                       body: job.title + " · " + Self.cost(summary))
             }
         }
         startNext()
     }
+
+    /// "$1.24 in 9 min": what the run really cost, as the CLI reported it.
+    static func cost(_ summary: ClaudeRunner.Summary) -> String {
+        String(format: "$%.2f in ", summary.costUSD) + Spending.duration(summary.seconds)
+    }
+
+    private func spent(_ usd: Double) {
+        guard usd > 0 else { return }
+        spending = Spending.adding(usd, on: Day.string(), to: spending)
+        guard let data = try? JSONEncoder().encode(spending) else { return }
+        try? FileManager.default.createDirectory(at: AppPaths.home, withIntermediateDirectories: true)
+        try? data.write(to: AppPaths.spending, options: .atomic)
+    }
+
+    var spendingSummary: String? { Spending.summary(spending, today: Day.string()) }
 
     private func record(_ run: RunRecord) {
         history.append(run)
@@ -164,7 +223,7 @@ final class RunCenter: ObservableObject {
 
     /// A banner when the app isn't in front (needs the built .app; `swift run` has no bundle to notify from).
     private func notify(title: String, body: String) {
-        guard Bundle.main.bundleIdentifier != nil, !NSApp.isActive else { return }
+        guard Bundle.main.bundleURL.pathExtension == "app", !NSApp.isActive else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

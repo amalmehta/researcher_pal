@@ -61,7 +61,9 @@ sequences of length 8.
 python3.9 -m pytest exercises/12_final_reversal
 ```
 
-The reference solution takes about 40–60 seconds on a laptop CPU (Intel Mac, PyTorch 2.2). The time limit is 5 minutes.
+The reference solution takes about 40–60 seconds on a laptop CPU (Intel Mac, PyTorch 2.2). The test limits the
+training budget, not the clock: at most 1500 steps of 64 sequences drawn from `make_batch`, plus the 500 for evaluation.
+A 20-minute wall-clock guard only catches a run that hangs.
 
 ## Things to think about
 

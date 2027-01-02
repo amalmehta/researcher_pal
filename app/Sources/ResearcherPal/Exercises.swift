@@ -138,6 +138,7 @@ struct ExerciseWorkspace: View {
     @State private var outcome: TestOutcome?
     @State private var testing: Process?
     @State private var showInstructions = true
+    @State private var redoing = false
 
     private var current: URL { selection.flatMap { paper.exercises.contains($0) ? $0 : nil } ?? paper.nextExercise ?? paper.exercises[0] }
     private var name: String { current.lastPathComponent }
@@ -150,7 +151,8 @@ struct ExerciseWorkspace: View {
             List(paper.exercises, id: \.self, selection: Binding(get: { current }, set: { choose($0) })) { item in
                 HStack(alignment: .top, spacing: 7) {
                     statusIcon(paper.progress[item.lastPathComponent]?.status).frame(width: 15).padding(.top, 2)
-                    Text(PaperView.title(ofExercise: item.appendingPathComponent("README.md"))).lineLimit(2)
+                    Text(PaperView.title(ofExercise: item.appendingPathComponent("README.md"))).lineLimit(3)
+                        .foregroundStyle(paper.stretch.contains(item.lastPathComponent) ? .secondary : .primary)
                 }
                 .padding(.vertical, 3)
                 .tag(item as URL?)
@@ -221,6 +223,29 @@ struct ExerciseWorkspace: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             Divider()
+            if redoing {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.counterclockwise").foregroundStyle(Color.accentColor)
+                    Text("Redoing from memory, from the starting files. Your earlier work is kept.")
+                        .font(.callout).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Put my earlier work back") { giveUpRedo() }
+                        .help("Ends the redo and restores what you had. It comes up again in a week.")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.accentColor.opacity(0.10))
+                Divider()
+            } else if progress?.status == .passed, ExerciseRedo.hasStarter(current) {
+                HStack(spacing: 8) {
+                    Text("Passed. Doing it again from the starting files, weeks later, is the real test.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Redo from memory") { beginRedo() }.controlSize(.small)
+                        .help("Sets your work aside (it is kept) and puts the starting files back")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                Divider()
+            }
             if file == nil {
                 ContentUnavailableView("Nothing to edit here", systemImage: "doc", description: Text("This exercise has no file to write in."))
             } else {
@@ -276,6 +301,9 @@ struct ExerciseWorkspace: View {
     private func load() {
         outcome = nil
         output = ""
+        // A clean copy of an exercise nobody has touched, so it can be redone from the start weeks later.
+        ExerciseRedo.keepStarter(of: current, untouched: paper.progress[name] == nil)
+        redoing = ExerciseRedo.isActive(current)
         let files = ExerciseFiles.editable(in: current)
         if let first = files.first {
             open(first)
@@ -305,6 +333,20 @@ struct ExerciseWorkspace: View {
         }
     }
 
+    private func beginRedo() {
+        save()
+        guard ExerciseRedo.begin(current) else { return }
+        load()
+    }
+
+    private func giveUpRedo() {
+        ExerciseRedo.recordGivingUp(paper: paper, exercise: current)
+        // What is in the editor is the redo; what was restored is on disk. Don't write the editor over it.
+        savedText = text
+        load()
+        library.refresh()
+    }
+
     // MARK: - tests
 
     private func runTests() {
@@ -316,7 +358,7 @@ struct ExerciseWorkspace: View {
         // The paper's own notes name the interpreter its exercises were checked with; Settings is the fallback.
         let interpreter = ExerciseFiles.interpreter(namedIn: readme) ?? ExerciseFiles.interpreter(namedIn: graph) ?? python
         let command = "exec \(Shell.quote(interpreter)) -m pytest \(Shell.quote("exercises/" + name))"
-        let exercise = name, directory = paper.directory
+        let exercise = name, directory = paper.directory, folder = current, studied = paper
         testing = Shell.run(command, in: directory, timeout: 600) { status, text in
             testing = nil
             let result = TestOutcome.from(status: status, output: text)
@@ -325,6 +367,8 @@ struct ExerciseWorkspace: View {
             switch result {
             case .passed:
                 ProgressFile.update(in: directory, exercise: exercise) { $0.status = .passed; $0.runs += 1 }
+                ExerciseRedo.recordPass(paper: studied, exercise: folder)
+                redoing = ExerciseRedo.isActive(current)
                 library.setTopics(ConceptEntry.concepts(forExercise: exercise, in: graph), status: "learned",
                                   evidence: "exercise \(exercise.prefix(2)) passed in the app", paper: directory)
             case .failed:

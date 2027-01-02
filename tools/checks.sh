@@ -39,6 +39,13 @@ fi
 
 step "example knowledge graph" "$PY" skills/researcher-pal/scripts/knowledge_graph.py check --graph examples/knowledge_graph.md
 
+# The deterministic base of a two-paper comparison, on the two examples (prints the shared and unshared topics).
+step "compare the two example papers" bash -c "'$PY' skills/researcher-pal/scripts/compare_papers.py \
+  examples/attention-is-all-you-need examples/barabasi-albert-scaling --json > /dev/null"
+
+# Venue profiles: offline only (ages from the headers). It reports old profiles and exits 0; it fails on a crash.
+step "venue profile headers" "$PY" skills/paper-writer/scripts/check_venues.py
+
 # The tutor evaluation's harness, without a model call (a real run costs money and is started by hand).
 step "tutor evaluation (dry run)" bash -c "'$PY' evals/tutor/run_tutor_eval.py --dry-run > /dev/null"
 

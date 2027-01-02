@@ -426,3 +426,23 @@ def test_graph_option_beats_the_env_var_and_home_is_the_fallback(tmp_path, monke
 def test_list_on_a_missing_graph_is_empty_and_creates_nothing(graph, capsys):
     assert listing(graph, capsys) == {"topics": [], "papers": []}
     assert not graph.exists()
+
+
+def test_seeding_again_after_the_paper_names_its_field_moves_topics_out_of_unsorted(graph, tmp_path, capsys):
+    paper = make_paper(tmp_path / "lib" / "old", "Old paper", {"softmax": "Softmax"})
+    assert run(graph, "seed", str(paper)) == 0
+    assert topic(listing(graph, capsys), "softmax")["field"] == "Unsorted"
+    shutil.rmtree(paper)
+    make_paper(paper, "Old paper", {"softmax": "Softmax"}, field="Machine learning")
+    assert run(graph, "seed", str(paper)) == 0
+    data = listing(graph, capsys)
+    assert topic(data, "softmax")["field"] == "Machine learning"
+    assert len(topic(data, "softmax")["papers"]) == 1
+
+
+def test_a_topic_that_already_has_a_field_keeps_it(graph, tmp_path, capsys):
+    first = make_paper(tmp_path / "lib" / "a", "Paper A", {"softmax": "Softmax"}, field="Machine learning")
+    second = make_paper(tmp_path / "lib" / "b", "Paper B", {"softmax": "Softmax"}, field="Statistics")
+    assert run(graph, "seed", str(first)) == 0
+    assert run(graph, "seed", str(second)) == 0
+    assert topic(listing(graph, capsys), "softmax")["field"] == "Machine learning"

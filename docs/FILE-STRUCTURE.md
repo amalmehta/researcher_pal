@@ -5,11 +5,11 @@
 | Folder | Contents |
 |---|---|
 | `skills/` | The four skills, linked into ~/.claude/skills by the install step |
-| `examples/attention-is-all-you-need/` | A full learning run: concept map, 4 animations, 12 exercises |
+| `examples/attention-is-all-you-need/` | A full learning run: concept map, 4 animations, 12 exercises and a stretch exercise |
 | `examples/barabasi-albert-scaling/` | A learning run on a non-ML paper, plus improvement ideas and an experiment |
 | `examples/paper-toy-transformer-ablation/` | A short example paper built for NeurIPS and ICLR, plus improvement ideas and an experiment |
 | `examples/knowledge_graph.md` | Topics learned across both papers |
-| `app/` | The Mac app: study a paper or write your own, with its unit tests in `app/Tests/` |
+| `app/` | The Mac app: study a paper or write your own, with its unit and layout tests in `app/Tests/`; `make_app.sh` builds it, `release.sh` signs and notarizes it |
 | `site/` | A static site for browsing the examples |
 | `tests/`, `tools/` | Unit tests for the skills' scripts, and the check runner |
 | `evals/` | How the learning skill is evaluated against papers it has never seen; `evals/tutor/` is the tutoring evaluation with simulated learners (built, not yet run) |

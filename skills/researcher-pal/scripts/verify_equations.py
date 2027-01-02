@@ -20,6 +20,8 @@ What it writes, papers/<slug>/verification.md:
                  a normalized token sequence with every equation and inline formula in the .tex files. The
                  normalization drops only spacing, \\left/\\right, sizing, and font wrappers such as \\mathbf and
                  \\mathrm. Signs, exponents, subscripts and indices are kept, so a lost minus sign is `near`.
+                 The source can be what arXiv serves as it is: a tarball (its .sty/.cls files are read for
+                 macro definitions), one gzipped .tex file, or a folder. A PDF (no source on arXiv) is refused.
   Page check     filled in by whoever re-reads the equation from the rendered page, symbol by symbol:
                  `ok p.N`, `fixed p.N: <what changed>`, or `unreadable p.N`
 
@@ -150,7 +152,7 @@ TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\d+(?:\.\d+)?|\S")
 DROP = {"\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl", "\\bigr", "\\Bigl", "\\Bigr", "\\biggl",
         "\\biggr", "\\Biggl", "\\Biggr", "\\bigm", "\\Bigm", "\\middle", "\\,", "\\;", "\\:", "\\!", "\\ ", "~",
         "\\quad", "\\qquad", "\\displaystyle", "\\textstyle", "\\scriptstyle", "\\limits", "\\nolimits",
-        "\\nonumber", "\\notag", "&", "\\\\", "\\hfill", "\\enspace", "\\thinspace", "\\allowbreak"}
+        "\\nonumber", "\\notag", "&", "\\\\", "\\hfill", "\\enspace", "\\thinspace", "\\allowbreak", "\\xspace"}
 # Wrappers that change the typeface, not the symbol. \mathcal and \mathbb are kept: those are different symbols.
 FONTS = {"\\mathbf", "\\mathrm", "\\boldsymbol", "\\bm", "\\mathit", "\\mathsf", "\\mathtt", "\\mathnormal", "\\text",
          "\\textrm", "\\textit", "\\textbf", "\\textsf", "\\texttt", "\\textnormal", "\\operatorname", "\\mbox",
@@ -259,7 +261,12 @@ def normalize(latex):
     tokens = emit(parse_groups(TOKEN.findall(latex)))
     while tokens and tokens[-1] in (",", ".", ";"):
         tokens.pop()
-    return tokens
+    out = []
+    for token in tokens:  # three typed dots are \ldots
+        out.append(token)
+        if out[-3:] == [".", ".", "."]:
+            out[-3:] = ["\\ldots"]
+    return out
 
 
 def split_parts(latex):
@@ -274,26 +281,39 @@ def split_parts(latex):
 ENVIRONMENTS = ("equation", "align", "eqnarray", "gather", "multline", "displaymath", "flalign", "alignat", "math")
 
 
-def read_source(path):
-    """{file name: text} for every .tex file in a folder, a tarball, or a single (possibly gzipped) .tex file."""
+MACRO_FILES = (".sty", ".cls", ".def")
+
+
+def read_source(path, suffixes=(".tex",)):
+    """{file name: text} for every .tex file in a folder, a tarball, or a single (possibly gzipped) .tex file.
+
+    arXiv serves all three under a name with no extension, so the kind is read from the bytes. With other
+    `suffixes` (MACRO_FILES) it returns those files of a folder or tarball instead: papers keep their macros there."""
     path = Path(path)
     texts = {}
     if path.is_dir():
-        for tex in sorted(path.rglob("*.tex")):
-            texts[str(tex.relative_to(path))] = tex.read_text(errors="replace")
+        for tex in sorted(p for p in path.rglob("*") if p.suffix in suffixes and p.is_file()):
+            if not tex.name.startswith("._"):
+                texts[str(tex.relative_to(path))] = tex.read_text(errors="replace")
         return texts
     data = path.read_bytes()
     try:
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:   # read in memory: nothing is unpacked to disk
             for member in archive.getmembers():
-                if member.isfile() and member.name.endswith(".tex"):
-                    texts[member.name] = archive.extractfile(member).read().decode("utf-8", "replace")
+                name = member.name[2:] if member.name.startswith("./") else member.name
+                # "._name" files are the resource forks macOS tar adds, not LaTeX.
+                if member.isfile() and name.endswith(tuple(suffixes)) and not name.rsplit("/", 1)[-1].startswith("._"):
+                    texts[name] = archive.extractfile(member).read().decode("utf-8", "replace")
         return texts
     except tarfile.TarError:
         pass
     if data[:2] == b"\x1f\x8b":
         data = gzip.decompress(data)
-    texts[path.name] = data.decode("utf-8", "replace")
+    if data.lstrip()[:5] == b"%PDF-":
+        raise SystemExit("%s is a PDF, not LaTeX source: arXiv has no source for this paper, so there is nothing "
+                         "to compare with (run without --source and rely on the page check)" % path)
+    if ".tex" in suffixes:
+        texts[path.name] = data.decode("utf-8", "replace")
     return texts
 
 
@@ -315,15 +335,14 @@ def braced(text, start):
 
 
 def macros(tex):
-    r"""{\name: body} for the argument-less \newcommand, \renewcommand, \providecommand, \def and
-    \DeclareMathOperator definitions. Papers hide symbols behind these (\dmodel), so they are expanded."""
+    r"""{\name: body} for the \newcommand, \renewcommand, \providecommand, \def and \DeclareMathOperator
+    definitions. Papers hide symbols behind these (\dmodel), so they are expanded. A macro that takes arguments
+    (\newcommand{\norm}[1]{...}) is stored as (number of arguments, body); one with an optional argument is skipped."""
     found = {}
-    for match in re.finditer(r"\\(?:re|provide)?newcommand\*?\s*\{?\s*(\\[A-Za-z]+)\s*\}?\s*(\[\d\])?\s*(?=\{)", tex):
-        if match.group(2):
-            continue
+    for match in re.finditer(r"\\(?:(?:re)?newcommand|providecommand)\*?\s*\{?\s*(\\[A-Za-z]+)\s*\}?\s*(?:\[(\d)\])?\s*(?=\{)", tex):
         body, _ = braced(tex, match.end())
         if body is not None:
-            found[match.group(1)] = body
+            found[match.group(1)] = (int(match.group(2)), body) if match.group(2) else body
     for match in re.finditer(r"\\def\s*(\\[A-Za-z]+)\s*(?=\{)", tex):
         body, _ = braced(tex, match.end())
         if body is not None:
@@ -339,33 +358,81 @@ def expand(tex, table, rounds=4):
     if not table:
         return tex
     pattern = re.compile("(" + "|".join(re.escape(name) for name in sorted(table, key=len, reverse=True)) + r")(?![A-Za-z])")
+
+    def once(text):
+        out, pos = [], 0
+        for match in pattern.finditer(text):
+            if match.start() < pos:
+                continue
+            value = table[match.group(1)]
+            end = match.end()
+            if isinstance(value, tuple):
+                # Each argument must be braced; `\norm x` and the definition itself are left as they are.
+                count, value = value
+                arguments = []
+                for _ in range(count):
+                    start = end
+                    while start < len(text) and text[start] in " \t\n":
+                        start += 1
+                    argument, after = braced(text, start) if text[start:start + 1] == "{" else (None, start)
+                    if argument is None:
+                        break
+                    arguments.append(argument)
+                    end = after
+                if len(arguments) != count:
+                    continue
+                value = re.sub(r"#(\d)", lambda m: "{%s}" % arguments[int(m.group(1)) - 1]
+                               if 0 < int(m.group(1)) <= count else m.group(0), value)
+            out += [text[pos:match.start()], "{", value, "}"]
+            pos = end
+        out.append(text[pos:])
+        return "".join(out)
+
     for _ in range(rounds):
-        new = pattern.sub(lambda m: "{" + table[m.group(1)] + "}", tex)
+        new = once(tex)
         if new == tex:
             break
         tex = new
     return tex
 
 
-def source_formulas(texts):
-    """[(file, raw formula)] for every display environment (whole, and line by line) and every inline formula."""
+INNER = re.compile(r"\\(?:begin|end)\{(?:aligned|split|gathered|alignedat)\*?\}(?:\{\d+\})?")
+# "where head_i = ..." on a line of an align: the equation is what follows the connective.
+LEAD_IN = re.compile(r"\s*(?:&\s*)?\\(?:text|textrm|textnormal|textit|mbox|intertext)\s*\{\s*(?:where|and|with|for|so|then|or|"
+                     r"if|such that|subject to|s\.t\.|i\.e\.),?\s*\}(?:\s|~|\\[,;: ]|\\q?quad(?![A-Za-z]))*")
+
+
+def source_formulas(texts, macro_texts=()):
+    """[(file, raw formula)] for every display environment (whole, and line by line) and every inline formula.
+
+    macro_texts: the text of files that only define macros (.sty, .cls), read for definitions, not formulas."""
     cleaned = {name: strip_comments(text) for name, text in texts.items()}
     table = {}
-    for text in cleaned.values():
+    for text in macro_texts:
+        table.update(macros(strip_comments(text)))
+    for text in cleaned.values():   # the paper's own files win over a style file
         table.update(macros(text))
     found = []
     for name, text in cleaned.items():
         text = expand(text, table)
         displays = []
         for env in ENVIRONMENTS:
-            displays += re.findall(r"\\begin\{%s\*?\}(?:\{[^}]*\})?(.*?)\\end\{%s\*?\}" % (env, env), text, flags=re.S)
-        displays += re.findall(r"\\\[(.*?)\\\]", text, flags=re.S)
+            # Only alignat takes an argument. Anywhere else a leading {...} is the equation (an expanded macro).
+            argument = r"\s*\{[^}]*\}" if env == "alignat" else ""
+            displays += re.findall(r"\\begin\{%s\*?\}%s(.*?)\\end\{%s\*?\}" % (env, argument, env), text, flags=re.S)
+        # Not after a backslash: `\\[2pt]` is a line break with extra space, not the start of a display.
+        displays += re.findall(r"(?<!\\)\\\[(.*?)(?<!\\)\\\]", text, flags=re.S)
         displays += re.findall(r"\$\$(.*?)\$\$", text, flags=re.S)
         for body in displays:
+            body = INNER.sub(" ", body)
             found.append((name, body))
-            lines = re.split(r"\\\\|\\qquad|\\quad(?![A-Za-z])", body)
+            lines = re.split(r"\\\\(?:\[[^\]]*\])?|\\qquad|\\quad(?![A-Za-z])", body)
             if len(lines) > 1:
                 found += [(name, line) for line in lines]
+            for line in lines:
+                lead = LEAD_IN.match(line)
+                if lead:
+                    found.append((name, line[lead.end():]))
         without_display = re.sub(r"\$\$.*?\$\$", " ", text, flags=re.S)
         found += [(name, body) for body in re.findall(r"\\\((.*?)\\\)", without_display, flags=re.S)]
         found += [(name, body) for body in re.findall(r"(?<!\\)\$([^$]+?)(?<!\\)\$", without_display)]
@@ -488,7 +555,7 @@ def build(paper, source=None):
         if not texts:
             raise SystemExit("no .tex files found in %s" % source)
         candidates, seen = [], set()
-        for _, raw in source_formulas(texts):
+        for _, raw in source_formulas(texts, read_source(source, MACRO_FILES).values()):
             tokens = normalize(raw)
             if tokens and tuple(tokens) not in seen:
                 seen.add(tuple(tokens))

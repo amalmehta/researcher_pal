@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 /// Drives the `claude` CLI that is already installed on this Mac, in headless streaming mode, and turns its
 /// NDJSON output into a transcript. No API key: it uses the CLI's own login.
@@ -63,6 +64,9 @@ final class ClaudeRunner: ObservableObject {
         var sessionID: String?
         var items: [Item]
         var costUSD: Double
+        /// The label of a run that was in progress when this was written. Still set at the next launch means
+        /// the app quit (or crashed) in the middle of it.
+        var interrupted: String?
     }
 
     @Published private(set) var items: [Item] = []
@@ -75,6 +79,8 @@ final class ClaudeRunner: ObservableObject {
     @Published private(set) var permissionRequests: [PermissionRequest] = []
     /// What the run in progress is called ("Analyze this paper").
     @Published private(set) var runningLabel: String?
+    /// A run the app quit in the middle of ("Analyze this paper"), until it is resumed or dismissed.
+    @Published private(set) var interruptedLabel: String?
 
     /// Called on the main actor when a turn ends or is stopped, and whenever `isRunning` changes.
     var onFinish: ((Summary) -> Void)?
@@ -117,8 +123,43 @@ final class ClaudeRunner: ObservableObject {
             items = saved.items
             sessionID = saved.sessionID
             costUSD = saved.costUSD
+            interruptedLabel = saved.interrupted
+        }
+        // Quitting stops the run rather than leaving it going, unseen and still spending. What it had done is
+        // already saved, so it can be resumed.
+        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let run = self.current else { return }
+                self.save()
+                run.process.terminate()
+            }
         }
     }
+
+    private var quitObserver: NSObjectProtocol?
+    private var lastSave = Date.distantPast
+
+    /// Picks an interrupted run up where it stopped, in the same conversation. Without a saved conversation
+    /// (it was interrupted before the first reply) there is nothing to resume.
+    var canResume: Bool { interruptedLabel != nil && sessionID != nil && !isRunning }
+
+    func resumeInterrupted(settings: Settings) {
+        guard canResume, let label = interruptedLabel, let sessionID else { return }
+        interruptedLabel = nil
+        run(prompt: Self.resumePrompt, label: Self.resumePrefix + label, settings: settings, resume: sessionID)
+    }
+
+    func dismissInterruption() {
+        interruptedLabel = nil
+        save()
+    }
+
+    nonisolated static let resumePrefix = "Resume: "
+    nonisolated static let resumePrompt = """
+    The app quit while you were in the middle of this. Carry on from where you stopped: first look at what is \
+    already written in the folder, keep everything that is there and complete, and do only what is left. Finish \
+    the same way you would have (the same checks), then give me the same closing summary.
+    """
 
     /// Forgets the conversation, on disk too.
     func clear() {
@@ -129,6 +170,7 @@ final class ClaudeRunner: ObservableObject {
         lastError = nil
         permissionRequests = []
         allowAll = false
+        interruptedLabel = nil
         try? FileManager.default.removeItem(at: store)
     }
 
@@ -178,12 +220,63 @@ final class ClaudeRunner: ObservableObject {
     private func append(_ item: Item) {
         if StreamParser.looksLikeLoginFailure(item.text) { needsLogin = true }
         items.append(item)
+        // Saved as it goes (at most every two seconds), so a run cut short by a quit or a crash keeps its
+        // transcript and can be resumed.
+        if current != nil, Date().timeIntervalSince(lastSave) > 2 { save() }
     }
 
     private func save() {
-        let saved = Saved(sessionID: sessionID, items: items, costUSD: costUSD)
+        lastSave = Date()
+        let saved = Saved(sessionID: sessionID, items: items, costUSD: costUSD,
+                          interrupted: current != nil ? runningLabel : interruptedLabel)
         guard let data = try? JSONEncoder().encode(saved) else { return }
         try? data.write(to: store, options: .atomic)
+    }
+
+    /// The skills this app runs. Each is allowed to be read at its installed path and at the place a link there
+    /// points to, since the question can name either.
+    nonisolated static let skillNames = ["researcher-pal", "paper-ideas", "paper-writer", "career-fit"]
+
+    /// With RESEARCHER_PAL_SKILLS set (a checkout being worked on), a run must follow those skills, not the
+    /// installed ones of the same name, which Claude Code would otherwise load.
+    nonisolated static func skillsNote(override: String?) -> String {
+        guard let override, !override.isEmpty else { return "" }
+        let folder = (override as NSString).expandingTildeInPath
+        return """
+
+
+        The skills for this run are the ones in \(folder), not the installed ones. When a skill is named \
+        (\(skillNames.joined(separator: ", "))), do not load it with the Skill tool: read \(folder)/<name>/SKILL.md \
+        and follow it, using the scripts, references and assets beside it.
+        """
+    }
+
+    /// With RESEARCHER_PAL_HOME set (a copy to try things on), a run must use that library. The skills name
+    /// ~/researcher-pal, and a run that went there would read and change the real one.
+    nonisolated static func libraryNote(override: String?) -> String {
+        guard let override, !override.isEmpty else { return "" }
+        let folder = (override as NSString).expandingTildeInPath
+        return """
+
+
+        The library for this run is \(folder), not ~/researcher-pal. Wherever a skill says ~/researcher-pal \
+        (the knowledge graph, papers, case studies, writing), use \(folder) instead, and pass \
+        --graph \(folder)/knowledge_graph.md to knowledge_graph.py. Do not read or change anything in ~/researcher-pal.
+        """
+    }
+
+    nonisolated static func newSpending(total: Double, counted: Double) -> Double { max(0, total - counted) }
+
+    nonisolated static func skillReadRules(skills: URL) -> [String] {
+        var rules: [String] = []
+        for name in skillNames {
+            let installed = skills.appendingPathComponent(name)
+            for path in [installed.path, installed.resolvingSymlinksInPath().path] {
+                let rule = "Read(/\(path)/**)"
+                if !rules.contains(rule) { rules.append(rule) }
+            }
+        }
+        return rules
     }
 
     nonisolated static func arguments(settings: Settings, directory: URL, resume: String?) -> [String] {
@@ -200,12 +293,18 @@ final class ClaudeRunner: ObservableObject {
             arguments += ["--max-budget-usd", String(format: "%.2f", settings.maxBudgetUSD)]
         }
         // Every run, replies included: the skills are written for a terminal, so say where they are.
-        arguments += ["--append-system-prompt", appContext]
+        arguments += ["--append-system-prompt", appContext
+                      + skillsNote(override: ProcessInfo.processInfo.environment["RESEARCHER_PAL_SKILLS"])
+                      + libraryNote(override: ProcessInfo.processInfo.environment["RESEARCHER_PAL_HOME"])]
+        // A skill's own reference files and scripts sit outside the paper's folder. Reading them is what the
+        // run is for, so it is allowed up front instead of stopping the run to ask; nothing there can be changed.
+        var allowed = skillReadRules(skills: AppPaths.skills)
         switch settings.commands {
         case .ask: break
-        case .always: arguments += ["--allowedTools", "Bash"]
+        case .always: allowed.append("Bash")
         case .never: arguments += ["--disallowedTools", "Bash"]
         }
+        if !allowed.isEmpty { arguments += ["--allowedTools"] + allowed }
         if let resume {
             arguments += ["--resume", resume]
         }
@@ -218,6 +317,7 @@ final class ClaudeRunner: ObservableObject {
         append(Item(kind: .user, text: prompt, label: label))
         isRunning = true
         runningLabel = label ?? "Reply"
+        interruptedLabel = nil
         lastError = nil
         needsLogin = false
 
@@ -308,6 +408,7 @@ final class ClaudeRunner: ObservableObject {
         switch event {
         case .session(let id):
             sessionID = id
+            save()
         case .text(let text):
             append(Item(kind: .assistant, text: text))
         case .tool(let step):
@@ -333,10 +434,13 @@ final class ClaudeRunner: ObservableObject {
             // The turn is over: closing stdin lets the CLI exit. A reply starts a new process with --resume.
             try? current?.input.close()
             if let id = outcome.sessionID { sessionID = id }
+            // The CLI reports the process's total so far, and can report more than once (a background command
+            // finishing wakes it for another turn), so only what is new since the last report is added.
             let spent = outcome.costUSD ?? 0
-            current?.cost = spent
+            let counted = current?.cost ?? 0
+            costUSD += Self.newSpending(total: spent, counted: counted)
+            current?.cost = max(spent, counted)
             current?.failed = outcome.failed
-            costUSD += spent
             for reason in outcome.reasons {
                 // The failure usually arrived as the assistant's last message already: show it once, as an error.
                 if let last = items.last, last.kind == .assistant, last.text == reason {
@@ -405,7 +509,9 @@ final class ClaudeRunner: ObservableObject {
     Paper (the PDF), Exercises, Quiz, and Ideas (Sources for a case study). Point to those tabs by name. Don't list file paths, and don't \
     tell the person to open files in a browser or run commands in a terminal; run commands yourself when needed \
     (the app asks them for permission). The one exception: when they need to write code, name the single file to \
-    edit (e.g. exercises/02_mla/impl.py); they edit it in the Exercises tab, which has an editor and a Run tests button, and you offer to run its tests too.
+    edit (e.g. exercises/02_mla/impl.py); they edit it in the Exercises tab, which has an editor and a Run tests button, and you offer to run its tests too. \
+    Run commands in the foreground and wait for them: don't start background commands, watchers or wait loops, \
+    since each one that finishes later starts another paid turn with nothing to do.
     """
 
 }

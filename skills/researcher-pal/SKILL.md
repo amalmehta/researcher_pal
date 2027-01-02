@@ -32,9 +32,11 @@ papers/<slug>/
 ├── exercises/
 │   ├── pytest.ini  conftest.py  _load.py                   # shared harness, if any exercise is coded
 │   ├── NN_<concept-id>/  README.md  impl.py  test_impl.py  # coded exercise
-│   └── NN_<concept-id>/  README.md  answer.md              # worked problem
+│   ├── NN_<concept-id>/  README.md  answer.md              # worked problem
+│   └── NN_<name>/        the same files                    # the stretch exercise: last folder, optional (step 6)
 ├── quiz/questions.json            # the before-and-after quiz (after step 6)
 ├── quiz/results.json              # the learner's attempts; written by the Mac app, never by this skill
+├── review/questions.json          # one recall question per topic, for spaced review (after step 6)
 ├── progress.json                  # which exercises are started, failed or passed (step 7; the Mac app writes it too)
 ├── ideas/open_questions.md        # three open questions the paper raises (after step 8)
 ├── .solutions/NN_<concept-id>/  impl.py | solution.md      # mirrors exercises/
@@ -305,12 +307,25 @@ Read `references/exercise_template.md` for the harness and the file templates.
   Skip concepts the learner knows (status `known` or `learned` in the knowledge graph), unless
   this paper changes the idea. Fold pure definitions into a neighbor.
 - **One stretch exercise per paper.** Make one exercise clearly harder than the rest: an edge
-  case the paper waves through, a derivation it calls easy, a claim checked at a size where the
-  approximation starts to fail. Mark it optional in its README's title (`# NN · <name> (stretch,
-  optional)`) and say what makes it hard. Put it last among the ordinary exercises, just before
-  the final exercise, and don't let the final exercise depend on it. The evaluation's baselines
+  case the paper waves through, a derivation it calls easy, a claim the paper only suspects, a
+  result checked at a size where the approximation starts to fail. The evaluation's baselines
   wrote a harder single exercise than this skill did; a learner who finds the rest comfortable
-  should have somewhere to go.
+  should have somewhere to go. It is an ordinary exercise folder (coded or worked problem, with
+  its reference solution in `.solutions/`), set apart by exactly these things:
+  - **The mark.** Its README's title, the first `# ` line, ends with `(stretch, optional)`:
+    `# NN · <name> (stretch, optional)`. That suffix is the only thing that makes an exercise
+    the stretch one; the folder name is free.
+  - **The reason.** Right under the goal, a line starting `**Why this one is harder:**` says
+    what makes it hard and that skipping it costs nothing.
+  - **The place.** It takes the last number, after the final exercise (final `12_final_…`,
+    stretch `13_…`). The ordinary exercises then read straight through to the final one, and
+    adding a stretch exercise to an older paper renumbers nothing the learner has touched.
+  - **Nothing builds on it.** No other exercise loads it through `_load`, the final exercise
+    least of all. It may load earlier exercises.
+  - **It doesn't count.** The stub must still fail its tests and the reference solution pass in
+    under a minute, like any exercise, but passing it is never needed to finish the paper.
+    `check_learning.py` counts it apart from the ordinary exercises. In the tutor loop, offer
+    it once, after the final exercise, and take "no" for an answer.
 - **Choose the form per concept:**
   - **Coded exercise** when the concept can be computed, simulated or checked
     numerically. `impl.py` has signatures, docstrings with shapes or units and the
@@ -384,6 +399,39 @@ IDs, an answer for every question, the spread of correct positions, no answer te
 `questions.json`). Whether a question tests understanding is yours to judge: read each one and
 ask whether a learner could get it right for the wrong reason.
 
+## After step 6: review questions
+
+Write these with the quiz. Spaced review brings a topic back days or weeks after the learner
+met it. If all it can do is show the concept entry again, the learner rereads and nods; a
+question makes them recall first, and recalling is what keeps the idea.
+
+`papers/<slug>/review/questions.json`:
+
+```json
+{"questions": [
+  {"topic": "<topic id>", "question": "<Markdown, math in $…$>", "answer": "<one or two sentences>"}
+]}
+```
+
+- **`topic` is the topic's ID in the knowledge graph, which is the concept ID**: the `id` of the
+  entry's `### id: Name` heading under `## Concepts` in this paper's `concept_graph.md`.
+  `knowledge_graph.py seed` turns each of those IDs into a topic unchanged, so copy them exactly.
+- **One question per concept, prerequisites included.** Skip only the concepts drawn with the
+  `known` class: the paper that taught them carries their question.
+- **Recall, in a sentence or two.** This is the opposite of the quiz: ask for the thing itself
+  ("Write scaled dot-product attention, and say which axis the softmax runs over"), with no
+  options. If a fair answer needs a paragraph, the question is too wide; ask about one part.
+- **The answer comes from the concept entry**, and through it from the paper: the same equation,
+  the same numbers, nothing the entry doesn't say. It isn't hidden. The learner sees it straight
+  after trying, so it lives beside the question and not in `.solutions/`.
+- Don't reuse a quiz question. The quiz measures what changed; it stops working if its questions
+  come up in review.
+
+`check_learning.py` fails a file that is malformed, has an empty string, names a topic that isn't
+a concept of this paper, or asks twice about one topic, and warns about each concept left without
+a question. A paper with no such file only gets a warning, so papers analyzed before this existed
+still pass (see [Bringing an older paper up to date](#bringing-an-older-paper-up-to-date)).
+
 ## Step 7: Tutor loop (one exercise at a time)
 
 1. Introduce the exercise: its goal, the equation(s), which animation to rewatch, and how
@@ -418,11 +466,17 @@ ask whether a learner could get it right for the wrong reason.
   and change only that exercise's entry: merge, and never drop another exercise or a key you
   don't recognize, because the app may have written it.
 
+  The stretch exercise gets an entry like any other if the learner tries it, but it never counts
+  toward finishing: the paper is done when every ordinary exercise is `passed`. When you tell
+  the learner how far along they are, count the ordinary exercises and mention the stretch one
+  apart ("12 of 12 done; the optional stretch exercise is still open"), as `check_learning.py` does.
+
 Be encouraging and precise, and keep it short. The learner should do most of the thinking.
 
 ## Step 8: Final exercise
 
-Build `exercises/NN_final_<name>/`, combining the earlier parts into the paper's central result:
+Build `exercises/NN_final_<name>/`, combining the earlier parts into the paper's central result.
+It is the last ordinary exercise; only the optional stretch exercise is numbered after it.
 - **Coded papers:** assemble the parts via `_load` and reproduce **one qualitative result**
   at laptop scale (a scaling law's exponent, the shape of a key figure, an alignment the
   model discovers). Be clear about what isn't reproduced. Tests check the claim with
@@ -478,6 +532,44 @@ literature. Show the top ideas and ask the learner which to explore. Approved id
 extensions" notes in `concept_graph.md`, and approved experiments build on the learner's own implementation. The
 learner can also ask for ideas at any time.
 
+## Bringing an older paper up to date
+
+A paper analyzed with an earlier version of this skill can lack parts that are now standard.
+When the learner opens such a paper again, or asks to update it, add what is missing and leave
+everything else exactly as it is. This is a top-up, not a second analysis.
+
+1. Ask the checker what is missing:
+   `python3 <skill dir>/scripts/check_learning.py papers/<slug> --missing --json`
+   prints `{"missing": [...]}` with any of the keys below (without `--json`, the same as a
+   readable list). It runs no checks and exits 0.
+
+   | Key | What is missing | Produce it as described in |
+   |---|---|---|
+   | `fields` | the `> **Field:**` line in the concept graph's header | step 3: add the one line, choosing from the fields already in the knowledge graph when one fits, then run `knowledge_graph.py seed papers/<slug>` again |
+   | `verification` | `verification.md` | step 3a |
+   | `quiz` | `quiz/questions.json` or `.solutions/quiz.json` | "After step 6: the quiz" |
+   | `review_questions` | `review/questions.json` | "After step 6: review questions" |
+   | `stretch` | a stretch exercise (only reported when the paper has exercises) | step 6 and section 7 of `references/exercise_template.md` |
+   | `open_questions` | `ideas/open_questions.md`, when there is no `ideas/ideas.md` either | "After step 8: three open questions" |
+
+2. Produce only those parts, working from the existing `concept_graph.md` and the paper itself
+   (`paper.pdf`, its page images, `paper.txt`). Read the entries you need; don't re-read the whole
+   paper to rebuild what is already written. The ground rules hold as always: every new
+   statement is supported by the paper and cites it.
+3. **Leave the rest alone.**
+   - Don't redo the analysis, and don't rewrite, reorder or "improve" existing concept entries,
+     animations, exercises or quiz questions. The only edits to `concept_graph.md` are the
+     `Field:` line and the new stretch exercise's mention on one concept's **Exercise:** line.
+     If verifying an equation (step 3a) shows an entry is wrong, fix that equation, record it
+     as `fixed p.N: …`, and tell the learner what changed.
+   - Never touch the learner's work: their `impl.py` and `answer.md` files, `progress.json`,
+     `quiz/results.json`. The new stretch exercise takes the next free number after the last
+     existing folder, so no folder is renamed and every `progress.json` key still matches.
+   - Don't lower any topic's status in the knowledge graph. Seeding again is safe; it only adds.
+4. Done when `check_learning.py papers/<slug> --missing --json` prints `{"missing": []}` and
+   `check_learning.py papers/<slug>` reports no FAIL. Tell the learner in two or three lines
+   what was added.
+
 ## Knowledge graph
 
 One Markdown + Mermaid file for everything the learner has met and learned, across all papers:
@@ -512,6 +604,25 @@ file at `--graph PATH` if given, else `$RESEARCHER_PAL_HOME/knowledge_graph.md`,
 - Every topic lists the papers where it appeared. Topics and other papers' rows are never deleted.
 - The paper's `> **Field:**` line decides which group its new topics join; without it they
   land under `Unsorted`.
+- A topic's ID is the concept ID from the paper's `### id: Name` heading. `review/questions.json`
+  uses the same IDs.
 - The map follows the same Mermaid rules as the concept graph; render it in a browser if you can.
 
 When the learner asks what they've learned, show the map and the topics table from this file.
+
+**Prerequisites and comparisons (no model needed).** Before teaching a paper, run
+`python3 scripts/knowledge_graph.py prereqs papers/<slug> --json`. It prints
+`{"paper", "missing": [{"id", "title", "status", "covered_by": [{"paper", "title"}]}]}`: the paper's
+`**Kind:** prerequisite` topics that are not yet `learned` in the knowledge graph (`status` is `unseen`,
+`seen`, `known` or `learning`; add `--skip-known` to leave out topics the learner said they know), each with
+the other papers in the library (`--library`, default `$RESEARCHER_PAL_HOME/papers`, else
+`~/researcher-pal/papers`) whose concept graph covers it, papers that teach it first. Use it to tell the
+learner what to shore up and where; it never writes to the graph.
+
+To compare two analyzed papers, start from
+`python3 scripts/compare_papers.py papers/<A> papers/<B> --out <file>.md` (or `--json` for
+`{"a", "b", "shared", "only_a", "only_b"}`). It lines the two concept graphs up by topic ID and writes the
+shared-topics table, the two "only in" lists, and three sections marked `_To be written from the papers._`
+("What each claims", "Where they agree", "Where they disagree"). Fill those from the papers themselves, citing
+where in each (section, equation, table, figure or page). The script only knows which topics the papers share,
+not what they claim: where the two don't address the same question, say so rather than finding a disagreement.

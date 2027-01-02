@@ -251,26 +251,39 @@ step is justified. A different valid route is fine.
 
 ## 7. Stretch exercise
 
-One per paper, the last of the ordinary exercises (just before the final one), and clearly
-harder: an edge case the paper waves through, a derivation it calls easy, or a claim tested
-at a size where the approximation starts to break. It uses the same files as any other
-exercise, with two differences in the README:
+One per paper, optional, and clearly harder: an edge case the paper waves through, a derivation
+it calls easy, a claim the paper only suspects, or a result tested at a size where the
+approximation starts to break. It uses the same files as any other exercise (section 3 or 6,
+with its reference solution in `.solutions/`), with two differences in the README:
 
 ```markdown
 # NN · <Concept name> (stretch, optional)
 
 **Goal:** <what you'll build or derive>
 
-**Why this one is harder:** <what makes it hard, in a sentence. Skipping it costs nothing later:
-the final exercise doesn't build on it.>
+**Why this one is harder:** <what makes it hard, in a sentence or two. Skipping it costs nothing:
+no other exercise builds on it.>
+
+**Read first:** … (the rest as in section 3 or 6)
 ```
 
-The stub must still fail its tests and the reference solution must still pass in under a
-minute. Nothing later loads a stretch exercise through `_load`.
+The rules, all of which the checker enforces or warns about:
+
+| | |
+|---|---|
+| **How it is marked** | The README's title (its first `# ` line) ends with `(stretch, optional)`, spelled exactly so. Nothing else marks it: not the folder name, not a file. |
+| **Why it is harder** | A line starting `**Why this one is harder:**`, with text after it. |
+| **Where it goes** | The last folder: `NN` is one more than the final exercise's number. Adding one to an older paper therefore renames nothing. |
+| **What may use it** | Nothing. No other exercise's code mentions its folder name (no `load("NN_<name>")`). It may itself load earlier exercises. |
+| **Tests** | As for any exercise: the stub fails, the reference solution passes in under a minute. |
+| **Progress** | Not counted. The paper is finished when the ordinary exercises are passed; the checker reports "N exercises … and 1 stretch exercise", and progress on it apart from the rest. |
+| **Concept graph** | Listed on its concept's **Exercise:** line like any exercise, with "(stretch, optional)" after the path. |
 
 ---
 
 ## 8. Final exercise (`NN_final_<name>/`)
+
+The last of the ordinary exercises. Only the stretch exercise (section 7) is numbered after it.
 
 **Coded papers:** same files as a coded exercise, plus:
 - `impl.py` exposes a top-level function such as `train_and_evaluate(seed=0)` or
@@ -281,6 +294,8 @@ minute. Nothing later loads a stretch exercise through `_load`.
   qualitative claim with thresholds (e.g. `accuracy > 0.9`, or a fitted exponent within
   a stated tolerance of the paper's) and the runtime.
 - Time the reference solution and keep it under 5 minutes on CPU. Say in the README how long it takes.
+  Don't make a test assert that wall-clock time: a busy machine fails it with nothing wrong. Bound the work
+  instead (steps, batches or samples drawn), and keep at most a very generous guard against a hang.
 
 **Theory papers:** a capstone worked problem (section 6) whose target is the paper's main
 theorem or central argument, broken into parts that reuse the earlier problems.
@@ -320,8 +335,10 @@ failures (a pytest crash, a collection error or "no tests collected" doesn't cou
 reference solution, overlaid on a copy, to pass within the time limit (1 minute; 5 for the final
 exercise). It also checks that every exercise has its README and reference solution and that no
 solution code leaked into the learner's files, warns when the final exercise's README has no
-`## Compared with the paper` section, and validates the quiz (`quiz/questions.json` and
-`.solutions/quiz.json`, described in SKILL.md under "After step 6: the quiz").
+`## Compared with the paper` section or the paper has no stretch exercise, holds the stretch
+exercise to section 7's rules, and validates the quiz (`quiz/questions.json` and
+`.solutions/quiz.json`) and the review questions (`review/questions.json`), both described in
+SKILL.md after step 6.
 
 For worked problems, re-read `solution.md` against the paper: the final result must
 match the cited equation, and every point in "A complete answer shows" must be covered.

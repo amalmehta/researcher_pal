@@ -46,7 +46,7 @@ tools/checks.sh
 It runs the unit tests for the skills' scripts, checks both example idea reports, builds the site, checks both
 learning examples with the skill's own checker (concept graph structure, equation verification, quiz, every
 animation run headless, and every exercise's stub failing and solution passing), checks the example knowledge
-graph, dry-runs the tutor evaluation, builds the Mac app and runs its tests, compiles both example papers and
+graph, lines up the two example papers with the comparison script, reads the venue profile headers, dry-runs the tutor evaluation, builds the Mac app and runs its unit and layout tests, compiles both example papers and
 re-runs every figure and value script to confirm the papers still match their data. `tools/checks.sh --quick`
 skips the paper compile, the PyTorch exercises and the Mac app.
 
@@ -55,6 +55,7 @@ skips the paper compile, the PyTorch exercises and the Mac app.
 - **Literature search is rate-limited:** it uses free public APIs, and arXiv and Semantic Scholar often throttle requests, so results may come only from Crossref.
 - **Venue rules go stale:** each built-in venue profile says which year's rules it holds and when they were
   checked. The paper checker warns when that is over 180 days ago or the paper is for a later year, and names
-  the page to re-read.
+  the page to re-read. `skills/paper-writer/scripts/check_venues.py --online` also looks for next year's call, and a
+  monthly GitHub workflow opens an issue when a profile needs a re-read.
 - **Nothing runs without approval:** paper-ideas never edits a paper or runs an experiment until you say so.
 - **Example inputs are partly simulated:** the researcher's notes and draft in the example paper are made up, but its results come from real training runs.

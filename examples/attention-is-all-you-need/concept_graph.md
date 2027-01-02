@@ -344,7 +344,8 @@ $$
 - **Source:** §3.2.1 (last paragraph), footnote 4; evidence in Table 3 rows (B)
 - **Depends on:** [softmax](#softmax-softmax), [dot_product](#dot_product-dot-product-as-similarity)
 - **Animation:** [animations/dk_scaling.html](animations/dk_scaling.html)
-- **Exercise:** `exercises/01_scaled_dot_product_attention/` (scaling test)
+- **Exercise:** `exercises/01_scaled_dot_product_attention/` (scaling test), `exercises/13_dk_scaling_gradients/`
+  (stretch, optional: measure the gradients with and without the scaling)
 
 **Intuition.** Dot products of random high-dimensional vectors are *big*: their spread grows like $\sqrt{d_k}$. Big
 scores push the softmax into a near one-hot regime where its gradients vanish. Dividing by $\sqrt{d_k}$ brings

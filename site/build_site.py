@@ -44,7 +44,7 @@ CASES = [
     {"id": "attention", "group": "learn", "title": "Attention Is All You Need", "ident": "arXiv:1706.03762",
      "byline": "Vaswani et al., 2017", "skills": ["researcher-pal"],
      "summary": "The full machine-learning test run. Every numbered equation and every Section 3.x is mapped to a concept, "
-                "four animations cover the ideas that are easiest to misread, and twelve exercises build a Transformer "
+                "four animations cover the ideas that are easiest to misread, and twelve exercises (plus an optional stretch one) build a Transformer "
                 "from scaled dot-product attention up to a model that learns to reverse sequences."},
     {"id": "ba", "group": "learn", "title": "Emergence of Scaling in Random Networks", "ident": "arXiv:cond-mat/9910332",
      "byline": "Barabási & Albert, 1999", "skills": ["researcher-pal", "paper-ideas"],

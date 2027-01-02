@@ -441,6 +441,9 @@ struct ReviewView: View {
     @State private var states = ReviewSchedule.load()
     @State private var revealed = false
     @State private var doneToday = 0
+    @State private var typed = ""
+    /// Asks the paper's tutor to mark a typed answer (a short paid turn), then shows that paper.
+    var mark: ((URL, String) -> Void)?
 
     private var queue: [Topic] {
         _ = library.revision
@@ -484,26 +487,33 @@ struct ReviewView: View {
     }
 
     private func cardView(_ card: Card) -> some View {
-        let markdown = """
-        # \(card.topic.label)
-
-        *From* **\(card.paper.title)** · \(card.topic.status.label.lowercased())
-
-        ## Answer this from memory
-
-        \(card.question)
-
-        \(revealed ? "## The entry\n\n" + card.entryBody : "")
-        """
+        let mine = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let markdown = Self.page(card, revealed: revealed, typed: mine)
         return VStack(spacing: 0) {
             // Written in the paper's own folder, so the entry's links to its animations and exercises still work.
             WebPane(fileURL: ScratchPage.write(markdown, named: "review", in: card.paper.folder ?? AppPaths.home),
                     readAccess: AppPaths.home, revision: revealed ? 1 : 0)
                 .id(card.topic.id + (revealed ? "-open" : ""))
+            if !revealed {
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your answer, from memory (optional, but writing it is what makes it stick)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    TextEditor(text: $typed).font(.system(size: 13)).frame(height: 84)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+                }
+                .padding(.horizontal, 12).padding(.top, 8)
+            }
             Divider()
             HStack(spacing: 10) {
                 if let folder = card.paper.folder {
                     Button("Open the paper") { open(folder) }.buttonStyle(.link)
+                    if revealed, mine.count >= 20, let mark {
+                        Button("Have the tutor mark it") {
+                            mark(folder, ExplainBackSheet.prompt(directory: folder, id: card.topic.id, name: card.topic.label, explanation: mine))
+                        }
+                        .help("A short tutor turn in that paper's conversation: what holds, what's wrong, what's missing")
+                    }
                 }
                 Spacer()
                 if revealed {
@@ -515,8 +525,9 @@ struct ReviewView: View {
                     Button("Easy") { grade(card.topic, .easy) }
                         .help("Comes back after a longer gap")
                 } else {
-                    Button("Show the entry") { revealed = true }.buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
+                    Button(card.answer == nil ? "Show the entry" : "Show the answer") { revealed = true }.buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("⌘Return")
                 }
             }
             .controlSize(.large)
@@ -524,10 +535,25 @@ struct ReviewView: View {
         }
     }
 
+    /// The card as a page: the question alone, then (revealed) what was typed, the answer and the full entry.
+    static func page(_ card: Card, revealed: Bool, typed: String) -> String {
+        var parts = ["# \(card.topic.label)", "",
+                     "*From* **\(card.paper.title)** · \(card.topic.status.label.lowercased())", "",
+                     "## Answer this from memory", "", card.question, ""]
+        guard revealed else { return parts.joined(separator: "\n") }
+        if !typed.isEmpty {
+            parts += ["## What you wrote", "", typed.components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n"), ""]
+        }
+        if let answer = card.answer { parts += ["## The answer", "", answer, ""] }
+        parts += ["## The entry", "", card.entryBody]
+        return parts.joined(separator: "\n")
+    }
+
     private func grade(_ topic: Topic, _ grade: ReviewGrade, count: Bool = true) {
         states[topic.id] = ReviewSchedule.next(after: states[topic.id], grade: grade, today: Day.string())
         ReviewSchedule.save(states)
         revealed = false
+        typed = ""
         if count { doneToday += 1 }
     }
 
@@ -536,6 +562,8 @@ struct ReviewView: View {
         let topic: Topic
         let paper: Topic.Appearance
         let question: String
+        /// The written answer to compare against, when the paper has review questions.
+        let answer: String?
         let entryBody: String
 
         init?(topic: Topic) {
@@ -544,7 +572,10 @@ struct ReviewView: View {
                       let entry = ConceptEntry.text(for: topic.id, in: graph) else { continue }
                 self.topic = topic
                 self.paper = paper
-                self.question = ConceptEntry.question(in: entry)
+                // The paper's own recall question when it has one; otherwise the entry's "Check yourself" line.
+                let written = paper.folder.flatMap { ReviewQuestions.question(for: topic.id, in: $0) }
+                self.answer = written.map(\.answer).flatMap { $0.isEmpty ? nil : $0 }
+                self.question = written?.question ?? ConceptEntry.question(in: entry)
                     ?? "Explain **\(topic.label)** in your own words: what it is, the equation if it has one, and what it's needed for."
                 // The heading is already the card's title.
                 self.entryBody = entry.components(separatedBy: "\n").dropFirst().joined(separator: "\n")

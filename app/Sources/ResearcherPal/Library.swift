@@ -28,14 +28,24 @@ struct Paper: Identifiable, Hashable {
     var quiz: URL?
     /// Three open questions written at analysis time (ideas/open_questions.md): the cheap preview of Ideas.
     var openQuestions: URL?
+    /// Folders of optional stretch exercises: listed and runnable, but never counted or offered as "next".
+    var stretch: Set<String> = []
 
     var id: String { kind.rawValue + "/" + slug }
     /// Its concept map, animations and exercises have been built.
     var isLearned: Bool { conceptGraph != nil }
     var pdf: URL? { hasPDF ? directory.appendingPathComponent("paper.pdf") : nil }
-    var passedExercises: Int { exercises.filter { progress[$0.lastPathComponent]?.status == .passed }.count }
+    /// The exercises that count toward finishing the paper.
+    var required: [URL] { exercises.filter { !stretch.contains($0.lastPathComponent) } }
+    var passedExercises: Int { required.filter { progress[$0.lastPathComponent]?.status == .passed }.count }
     /// The first exercise not passed yet: where "continue" goes.
-    var nextExercise: URL? { exercises.first { progress[$0.lastPathComponent]?.status != .passed } }
+    var nextExercise: URL? { required.first { progress[$0.lastPathComponent]?.status != .passed } }
+
+    /// The skill marks a stretch exercise by ending its README's title with "(stretch, optional)".
+    static func isStretch(readme text: String) -> Bool {
+        guard let title = text.components(separatedBy: "\n").first(where: { $0.hasPrefix("# ") }) else { return false }
+        return title.trimmingCharacters(in: .whitespaces).hasSuffix("(stretch, optional)")
+    }
 
     var status: String {
         if downloading { return "downloading…" }
@@ -203,7 +213,10 @@ final class Library: ObservableObject {
             quiz: fm.fileExists(atPath: dir.appendingPathComponent("quiz/questions.json").path)
                 ? dir.appendingPathComponent("quiz/questions.json") : nil,
             openQuestions: fm.fileExists(atPath: dir.appendingPathComponent("ideas/open_questions.md").path)
-                ? dir.appendingPathComponent("ideas/open_questions.md") : nil
+                ? dir.appendingPathComponent("ideas/open_questions.md") : nil,
+            stretch: Set(exercises.filter { folder in
+                (try? String(contentsOf: folder.appendingPathComponent("README.md"), encoding: .utf8)).map(Paper.isStretch(readme:)) ?? false
+            }.map(\.lastPathComponent))
         )
     }
 

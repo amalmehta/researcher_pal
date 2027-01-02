@@ -111,6 +111,52 @@ final class StreamParserTests: XCTestCase {
         XCTAssertEqual(flags, Set(CLIContract.requiredFlags), "a flag the app passes must be checked at launch, and the other way round")
     }
 
+    func testRunsMayReadTheSkillsWithoutAsking() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rp-skills-\(UUID().uuidString)")
+        let real = root.appendingPathComponent("checkout/researcher-pal")
+        let installed = root.appendingPathComponent("skills")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: installed.appendingPathComponent("researcher-pal"), withDestinationURL: real)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let rules = ClaudeRunner.skillReadRules(skills: installed)
+        XCTAssertTrue(rules.contains("Read(/\(installed.path)/researcher-pal/**)"), "the installed path")
+        XCTAssertTrue(rules.contains("Read(/\(real.resolvingSymlinksInPath().path)/**)"), "and where the link points")
+        XCTAssertTrue(rules.allSatisfy { $0.hasPrefix("Read(//") }, "read only, by absolute path")
+        XCTAssertEqual(Set(rules).count, rules.count)
+
+        let always = ClaudeRunner.arguments(settings: .init(commands: .always), directory: root, resume: nil)
+        let index = try XCTUnwrap(always.firstIndex(of: "--allowedTools"))
+        XCTAssertTrue(always[(index + 1)...].contains("Bash"))
+        XCTAssertEqual(always.filter { $0 == "--allowedTools" }.count, 1)
+    }
+
+    func testACheckoutsSkillsAreNamedToTheRun() {
+        XCTAssertEqual(ClaudeRunner.skillsNote(override: nil), "")
+        XCTAssertEqual(ClaudeRunner.skillsNote(override: ""), "")
+        let note = ClaudeRunner.skillsNote(override: "/tmp/checkout/skills")
+        XCTAssertTrue(note.contains("/tmp/checkout/skills/<name>/SKILL.md"))
+        XCTAssertTrue(note.contains("researcher-pal"))
+    }
+
+    func testACopyOfTheLibraryIsNamedToTheRun() {
+        XCTAssertEqual(ClaudeRunner.libraryNote(override: nil), "")
+        let note = ClaudeRunner.libraryNote(override: "/tmp/copy")
+        XCTAssertTrue(note.contains("--graph /tmp/copy/knowledge_graph.md"))
+        XCTAssertTrue(note.contains("not ~/researcher-pal"))
+    }
+
+    func testARepeatedTotalIsCountedOnce() {
+        var shown = 0.0, counted = 0.0
+        for total in [1.82, 1.96, 2.13] {
+            shown += ClaudeRunner.newSpending(total: total, counted: counted)
+            counted = max(counted, total)
+        }
+        XCTAssertEqual(shown, 2.13, accuracy: 1e-9)
+        XCTAssertEqual(ClaudeRunner.newSpending(total: 0, counted: 0.5), 0)
+    }
+
     func testMissingFlagsAreNamed() {
         let help = CLIContract.requiredFlags.filter { $0 != "--max-budget-usd" }.joined(separator: "\n  ")
         XCTAssertEqual(CLIContract.missingFlags(inHelp: help), ["--max-budget-usd"])

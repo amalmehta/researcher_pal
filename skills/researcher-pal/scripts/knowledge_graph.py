@@ -7,6 +7,7 @@
     python3 knowledge_graph.py render                             # rebuild the Mermaid map from the table
     python3 knowledge_graph.py check                              # exit 1 and list every problem
     python3 knowledge_graph.py list --json                        # the whole graph, for the Mac app
+    python3 knowledge_graph.py prereqs papers/<slug> --json       # what this paper needs that isn't learned yet
 
 The graph is `--graph PATH`, else `$RESEARCHER_PAL_HOME/knowledge_graph.md`, else
 `~/researcher-pal/knowledge_graph.md`. The file format and the rules this script enforces are in
@@ -145,12 +146,17 @@ def read_paper(paper_dir):
     title = re.sub(r":\s*concept graph\s*$", "", heading.group(1), flags=re.I).strip() if heading else folder.name
     field = re.search(r"^>\s*\*\*Field:\*\*\s*(.+?)\s*$", head, flags=re.M)
     concepts_section = re.search(r"^## Concepts.*?$(.*?)(?=^## |\Z)", prose, flags=re.S | re.M)
-    concepts = [(cid, name.strip()) for cid, name, _ in entries(concepts_section.group(1) if concepts_section else prose)
-                if cid]
+    found = [entry for entry in entries(concepts_section.group(1) if concepts_section else prose) if entry[0]]
+    concepts = [(cid, name.strip()) for cid, name, _ in found]
+    kinds = {}
+    for cid, _, body in found:
+        kind = re.search(r"\*\*Kind:\*\*\s*([a-z]+)", body)
+        kinds[cid] = kind.group(1) if kind else None
     blocks = MERMAID_BLOCK.findall(text)
     return {"folder": folder, "graph": path, "title": title or folder.name,
             "field": field.group(1) if field else None,
             "concepts": concepts,
+            "kinds": kinds,
             "anchors": {cid: github_anchor("%s: %s" % (cid, name)) for cid, name in concepts},
             "edges": lint_mermaid(blocks[0])[2] if blocks else []}
 
@@ -388,7 +394,12 @@ def merge_paper(graph, paper, date, only=None):
                                     "field": paper["field"] or DEFAULT_FIELD, "papers": [link],
                                     "evidence": "analyzed in %s" % paper["title"], "updated": date})
             added.append(concept_id)
-        elif not has_paper(topic, paper, graph["path"]):
+            continue
+        if topic["field"] == DEFAULT_FIELD and paper["field"]:
+            # Seeded before the paper named its field (an older analysis, since brought up to date).
+            topic["field"] = paper["field"]
+            topic["updated"] = date
+        if not has_paper(topic, paper, graph["path"]):
             plain = [i for i, item in enumerate(topic["papers"]) if item["path"] is None and item["title"] == paper["title"]]
             if plain:  # an older file named this paper without linking it: same text, now a link
                 topic["papers"][plain[0]] = link
@@ -532,6 +543,65 @@ def cmd_list(args):
         print("%-9s %-28s %s (%s)" % (topic["status"], topic["id"], topic["label"], topic["field"]))
 
 
+def library_path(option):
+    if option:
+        return Path(option).expanduser()
+    home = os.environ.get("RESEARCHER_PAL_HOME")
+    return (Path(home).expanduser() if home else Path.home() / "researcher-pal") / "papers"
+
+
+def paper_prerequisites(paper):
+    """[(id, name)] the paper needs but doesn't teach: its `**Kind:** prerequisite` entries. A concept graph
+    that labels no entry with a Kind makes no such distinction, so every concept counts."""
+    if not any(paper["kinds"].values()):
+        return list(paper["concepts"])
+    return [(cid, name) for cid, name in paper["concepts"] if paper["kinds"][cid] == "prerequisite"]
+
+
+def missing_prerequisites(paper, graph, library, skip_known=False):
+    """The `prereqs` answer: the paper's prerequisites that aren't `learned`, and who else covers each."""
+    others = []
+    if library.is_dir():
+        for folder in sorted(p for p in library.iterdir() if (p / "concept_graph.md").is_file()):
+            if folder.resolve() == paper["folder"]:
+                continue
+            try:
+                others.append(read_paper(folder))
+            except (GraphError, OSError, UnicodeDecodeError):
+                continue  # one unreadable paper doesn't hide the rest
+    missing = []
+    for concept_id, name in paper_prerequisites(paper):
+        topic = find_topic(graph, concept_id)
+        status = topic["status"] if topic else "unseen"
+        if status == "learned" or (skip_known and status == "known"):
+            continue
+        covering = [other for other in others if concept_id in other["kinds"]]
+        # A paper that teaches the topic comes before one that only lists it as its own prerequisite.
+        covering.sort(key=lambda other: (other["kinds"][concept_id] == "prerequisite", other["folder"].name))
+        missing.append({"id": concept_id, "title": name, "status": status,
+                        "covered_by": [{"paper": other["folder"].name, "title": other["title"]} for other in covering]})
+    return {"paper": paper["folder"].name, "missing": missing}
+
+
+def cmd_prereqs(args):
+    paper = read_paper(args.paper_dir)
+    graph, problems = load(args.graph)
+    if problems:
+        raise GraphError("%s has rows this script can't read:\n  %s" % (args.graph, "\n  ".join(problems)))
+    data = missing_prerequisites(paper, graph, library_path(args.library), args.skip_known)
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    if not data["missing"]:
+        print("%s: every prerequisite is learned" % paper["title"])
+        return
+    print("%s: %d prerequisite(s) not learned yet" % (paper["title"], len(data["missing"])))
+    for item in data["missing"]:
+        covered = "; ".join("%s (%s)" % (c["title"], c["paper"]) for c in item["covered_by"])
+        print("  %-9s %-28s %s%s" % (item["status"], item["id"], item["title"],
+                                    "\n%s covered by: %s" % (" " * 12, covered) if covered else ""))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     shared = argparse.ArgumentParser(add_help=False)
@@ -560,6 +630,16 @@ def main(argv=None):
     lister = commands.add_parser("list", parents=[shared], help="print the topics")
     lister.add_argument("--json", action="store_true", help="print the whole graph as JSON")
     lister.set_defaults(run=cmd_list)
+
+    prereqs = commands.add_parser("prereqs", parents=[shared],
+                                  help="the topics a paper needs that aren't learned yet, and which papers cover them")
+    prereqs.add_argument("paper_dir", help="the paper's folder (it holds concept_graph.md)")
+    prereqs.add_argument("--library", help="the folder of paper folders to look for coverage in "
+                                           "(default: $RESEARCHER_PAL_HOME/papers, else ~/researcher-pal/papers)")
+    prereqs.add_argument("--skip-known", action="store_true",
+                         help="leave out topics the learner said they already know (status `known`)")
+    prereqs.add_argument("--json", action="store_true", help="print {paper, missing: [{id, title, status, covered_by}]}")
+    prereqs.set_defaults(run=cmd_prereqs)
 
     args = parser.parse_args(argv)
     args.graph = graph_path(args.graph)
