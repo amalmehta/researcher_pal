@@ -1,0 +1,74 @@
+{
+  "questions": [
+    {
+      "topic": "graphs_and_degree",
+      "question": "What is a vertex's degree, and what do all the degrees in a network add up to?",
+      "answer": "Its number of edges (the paper calls it \"connectivity\"). Summed over every vertex the degrees give twice the number of edges, $\\sum_i k_i = 2E$, because every edge has two ends."
+    },
+    {
+      "topic": "power_law",
+      "question": "What does a power law $P(k) \\sim k^{-\\gamma}$ look like on log-log axes?",
+      "answer": "A straight line with slope $-\\gamma$, for large $k$. It has no typical scale: multiplying $k$ by 10 always divides $P$ by $10^\\gamma$."
+    },
+    {
+      "topic": "differential_equations",
+      "question": "How do you solve $dk/dt = k/(2t)$, and what fixes the constant?",
+      "answer": "Separate the variables: $dk/k = dt/(2t)$, so $k = C\\,t^{1/2}$. The initial condition fixes $C$; in the paper a vertex arrives at $t_i$ with $k = m$."
+    },
+    {
+      "topic": "degree_distribution",
+      "question": "What is the degree distribution $P(k)$?",
+      "answer": "The chance that a randomly chosen vertex has degree $k$: the number of vertices with degree $k$ divided by $N$."
+    },
+    {
+      "topic": "er_random_graph",
+      "question": "How is an Erdős–Rényi random graph built, and why does it have no hubs?",
+      "answer": "Take $N$ vertices and connect each pair independently with probability $p$. Every vertex is statistically identical, so degrees follow a Poisson distribution clustered around the mean."
+    },
+    {
+      "topic": "ws_small_world",
+      "question": "A Watts–Strogatz network has short paths between vertices. Does it have hubs?",
+      "answer": "No. Rewiring the edges of a ring with probability $p$ creates shortcuts, but every vertex keeps roughly $z$ links, so $P(k)$ stays peaked around $z$. Small-world is not the same as scale-free."
+    },
+    {
+      "topic": "empirical_scale_free",
+      "question": "Which real networks does the paper measure, and what exponents does it report?",
+      "answer": "Movie actors ($\\gamma = 2.3 \\pm 0.1$), web pages ($2.1 \\pm 0.1$) and the western US power grid ($\\simeq 4$) in Fig. 1, plus a cited value of 3 for paper citations. The exponents run from 2.1 to 4."
+    },
+    {
+      "topic": "growth",
+      "question": "What does the paper mean by growth, and is growth alone enough to give a power law?",
+      "answer": "Real networks are open: new vertices keep arriving and link to what is already there, while the Erdős–Rényi and Watts–Strogatz models fix $N$. Alone it is not enough: model A, growth with uniform attachment, has an exponential tail (¶9)."
+    },
+    {
+      "topic": "preferential_attachment",
+      "question": "State the preferential attachment rule.",
+      "answer": "A new edge lands on existing vertex $i$ with probability $\\Pi(k_i) = k_i / \\sum_j k_j$: in proportion to the degree $i$ already has."
+    },
+    {
+      "topic": "ba_model",
+      "question": "What happens at each time step of the model, and how many vertices and edges are there after $t$ steps?",
+      "answer": "One vertex is added with $m \\le m_0$ edges, attached preferentially to $m$ different existing vertices. After $t$ steps there are $t + m_0$ vertices and $mt$ edges."
+    },
+    {
+      "topic": "ablation_models_a_b",
+      "question": "What does each of models A and B leave out, and what happens to the power law?",
+      "answer": "Model A keeps growth but attaches uniformly: the tail becomes exponential. Model B keeps preferential attachment but fixes $N$: it looks like a power law early on, is never stationary, and ends as a complete graph after about $N^2$ steps."
+    },
+    {
+      "topic": "degree_growth_law",
+      "question": "How does the degree of a vertex that arrived at step $t_i$ grow with time?",
+      "answer": "$k_i(t) = m\\,(t/t_i)^{1/2}$: like the square root of $t$, so older vertices keep their head start (\"rich get richer\")."
+    },
+    {
+      "topic": "degree_exponent_derivation",
+      "question": "What degree distribution does the paper derive for the model, and what does the exponent depend on?",
+      "answer": "$P(k) = 2m^2/k^3$ at long times, so $\\gamma = 3$. The exponent depends on neither $m$, which only sets the prefactor, nor time."
+    },
+    {
+      "topic": "model_extensions",
+      "question": "The model gives exactly $\\gamma = 3$. Which variants does the paper say change the exponent or leave it alone?",
+      "answer": "Making a fraction $p$ of the links directed gives $\\gamma(p) = 3 - p$ in simulations; a random $m$ per new vertex leaves the exponent unchanged; nonlinear attachment $\\Pi(k) \\sim k^\\alpha$ scales only for $\\alpha = 1$."
+    }
+  ]
+}

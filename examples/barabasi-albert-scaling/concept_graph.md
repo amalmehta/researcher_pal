@@ -2,6 +2,7 @@
 
 > **Source:** arXiv:cond-mat/9910332**v1** (October 1999), Albert-László Barabási and Réka Albert. Published in
 > *Science* 286, 509 (1999). The published version may differ from this preprint, and all citations here refer to the preprint.
+> **Field:** Network science
 > **Legend:** **not in paper** = common practice, later results or inference, not stated by the authors.
 > 🎬 = has an interactive animation. Green nodes = already in your knowledge graph.
 
@@ -112,6 +113,23 @@ flowchart TD
 | ¶10, E7, E8 | analytic $\gamma = 3$ | [degree_exponent_derivation](#degree_exponent_derivation-deriving-the-degree-exponent) |
 | ¶10, E9, note 16 | nonlinear attachment, directed links, random $m$, rewiring | [model_extensions](#model_extensions-extensions-and-limits-of-the-model) |
 | ¶11, note 18 | growth + preferential attachment in other systems | [model_extensions](#model_extensions-extensions-and-limits-of-the-model) |
+
+## Notation
+
+Symbols the paper uses with more than one meaning, or against standard usage. Compiled from the entries below.
+
+| Symbol | Meaning | Where |
+|---|---|---|
+| $p$ | probability that two vertices are connected, in the Erdős–Rényi model | ¶5 (E2) |
+| $p$ | probability that an edge is rewired, in the Watts–Strogatz model | ¶5 (E3) |
+| $p$ | fraction of links that are directed, in $\gamma(p) = 3 - p$ | ¶10 (E9) |
+| $P(k)$ | the degree distribution: the chance that a vertex has degree $k$ | ¶3 (E1), ¶10 (E8) |
+| $P(k_i(t) < k)$, $P(t_i > \dots)$ | the probability of an event (a cumulative probability), not the degree distribution | ¶10 (E7) |
+| $\Pi(k)$ | the probability that a new edge attaches to a vertex of degree $k$; not a product | ¶8 (E4), ¶9 (E5) |
+| "connectivity" | the paper's word for a vertex's degree $k$. In graph theory, connectivity usually means how many vertices or edges must be removed to disconnect a graph | ¶3–¶10 |
+| $t$ | the time step, which is also the number of vertices added so far | ¶8 |
+| $t_i$ | the step at which vertex $i$ arrived; in Fig. 2C, $t_1 = 5$ and $t_2 = 95$ are two such arrival times | ¶10 (E6), Fig. 2C |
+| $\lambda$ | printed with an expression that depends on $k$, so it can't be the Poisson mean (see [er_random_graph](#er_random_graph-erdos-renyi-random-graphs)) | ¶5 (E2) |
 
 ## Concepts (dependency order)
 
@@ -371,7 +389,8 @@ doesn't change as the network keeps growing.
 - **Source:** ¶10 (E6), Fig. 2C
 - **Depends on:** [ba_model](#ba_model-the-growth-and-preferential-attachment-model), [differential_equations](#differential_equations-rate-equations)
 - **Animation:** [animations/degree_growth_law.html](animations/degree_growth_law.html)
-- **Exercise:** `exercises/02_derive_degree_exponent/` (worked problem), `exercises/03_final_scale_free/` (measured)
+- **Exercise:** `exercises/02_derive_degree_exponent/` (worked problem), `exercises/03_final_scale_free/` (measured),
+  `exercises/04_starting_edges/` (stretch, optional: the law without the $\sum_j k_j \approx 2mt$ shortcut)
 
 **Intuition.** A vertex's growth rate is proportional to its degree, so every vertex's degree grows like $\sqrt{t}$, and the head start
 of early vertices never goes away.

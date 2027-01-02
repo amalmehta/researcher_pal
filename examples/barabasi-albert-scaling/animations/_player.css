@@ -34,3 +34,24 @@
   .param small { display: block; color: var(--dim); }
   .param button { background: none; border: 0; padding: 0; color: var(--blue); font: inherit; font-size: 12px; cursor: pointer; }
   ul.notes { margin: 0; padding-left: 18px; color: var(--dim); font-size: 14px; }
+  /* Predict-then-reveal: a question laid over the stage just before the step that answers it. */
+  .stage-wrap { position: relative; }
+  .predict { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px;
+    padding: 18px 8%; background: rgba(8, 10, 13, 0.9); overflow-y: auto; }
+  .predict[hidden] { display: none; }
+  .predict p { margin: 0; }
+  .predict-kicker { color: var(--yellow); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .predict-question { font-size: 18px; }
+  .predict-options { display: flex; flex-direction: column; gap: 8px; }
+  .predict button { background: #232830; color: var(--ink); border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px 12px; font: inherit; text-align: left; cursor: pointer; }
+  .predict button:hover:not(:disabled), .predict button:focus-visible { border-color: var(--blue); outline: none; }
+  .predict button:disabled { cursor: default; opacity: 0.75; }
+  .predict button.right { border-color: var(--green); color: var(--green); opacity: 1; }
+  .predict button.wrong { border-color: var(--red); color: var(--red); opacity: 1; }
+  .predict-feedback { min-height: 1.5em; color: var(--dim); font-size: 14px; }
+  .predict button.predict-continue { align-self: flex-start; border-color: var(--blue); }
+  .predict button.predict-continue[hidden] { display: none; }
+  .skip { display: flex; align-items: center; gap: 5px; color: var(--dim); font-size: 12px; cursor: pointer; }
+  .skip[hidden] { display: none; }
+  .skip input { accent-color: var(--blue); }

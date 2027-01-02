@@ -22,10 +22,30 @@ struct Paper: Identifiable, Hashable {
     var sources: URL?
     /// Where it came from, for the header: "arXiv 2511.14759" or "DOI 10.…".
     var origin: String?
+    /// How far the learner has got, per exercise folder (progress.json).
+    var progress: [String: ExerciseProgress] = [:]
+    /// The before-and-after quiz (quiz/questions.json), when one has been written.
+    var quiz: URL?
+    /// Three open questions written at analysis time (ideas/open_questions.md): the cheap preview of Ideas.
+    var openQuestions: URL?
+    /// Folders of optional stretch exercises: listed and runnable, but never counted or offered as "next".
+    var stretch: Set<String> = []
 
     var id: String { kind.rawValue + "/" + slug }
     /// Its concept map, animations and exercises have been built.
     var isLearned: Bool { conceptGraph != nil }
+    var pdf: URL? { hasPDF ? directory.appendingPathComponent("paper.pdf") : nil }
+    /// The exercises that count toward finishing the paper.
+    var required: [URL] { exercises.filter { !stretch.contains($0.lastPathComponent) } }
+    var passedExercises: Int { required.filter { progress[$0.lastPathComponent]?.status == .passed }.count }
+    /// The first exercise not passed yet: where "continue" goes.
+    var nextExercise: URL? { required.first { progress[$0.lastPathComponent]?.status != .passed } }
+
+    /// The skill marks a stretch exercise by ending its README's title with "(stretch, optional)".
+    static func isStretch(readme text: String) -> Bool {
+        guard let title = text.components(separatedBy: "\n").first(where: { $0.hasPrefix("# ") }) else { return false }
+        return title.trimmingCharacters(in: .whitespaces).hasSuffix("(stretch, optional)")
+    }
 
     var status: String {
         if downloading { return "downloading…" }
@@ -39,16 +59,72 @@ struct Paper: Identifiable, Hashable {
     }
 }
 
+/// One exercise's state, shared with the tutor: both the app and the skill write progress.json.
+struct ExerciseProgress: Codable, Hashable {
+    enum Status: String, Codable { case started, failed, passed }
+    var status: Status
+    var updated: String
+    var runs: Int
+    var hints: Int
+
+    init(status: Status = .started, updated: String = ISO8601DateFormatter.utc.string(from: Date()), runs: Int = 0, hints: Int = 0) {
+        self.status = status
+        self.updated = updated
+        self.runs = runs
+        self.hints = hints
+    }
+
+    // The tutor may write only some of the fields; the rest default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = (try? c.decode(Status.self, forKey: .status)) ?? .started
+        updated = (try? c.decode(String.self, forKey: .updated)) ?? ""
+        runs = (try? c.decode(Int.self, forKey: .runs)) ?? 0
+        hints = (try? c.decode(Int.self, forKey: .hints)) ?? 0
+    }
+}
+
+enum ProgressFile {
+    static func url(in paper: URL) -> URL { paper.appendingPathComponent("progress.json") }
+
+    static func read(in paper: URL) -> [String: ExerciseProgress] {
+        guard let data = try? Data(contentsOf: url(in: paper)),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let exercises = root["exercises"],
+              let inner = try? JSONSerialization.data(withJSONObject: exercises),
+              let decoded = try? JSONDecoder().decode([String: ExerciseProgress].self, from: inner) else { return [:] }
+        return decoded
+    }
+
+    /// Changes one exercise's entry and leaves every other key in the file as it was.
+    static func update(in paper: URL, exercise: String, _ change: (inout ExerciseProgress) -> Void) {
+        var root = (try? Data(contentsOf: url(in: paper)))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        var exercises = root["exercises"] as? [String: Any] ?? [:]
+        var entry = read(in: paper)[exercise] ?? ExerciseProgress()
+        change(&entry)
+        entry.updated = ISO8601DateFormatter.utc.string(from: Date())
+        exercises[exercise] = ["status": entry.status.rawValue, "updated": entry.updated, "runs": entry.runs, "hints": entry.hints]
+        root["exercises"] = exercises
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else { return }
+        try? data.write(to: url(in: paper), options: .atomic)
+    }
+}
+
 @MainActor
 final class Library: ObservableObject {
     @Published private(set) var papers: [Paper] = []
     @Published var root: URL
     /// Folders whose paper is being downloaded right now.
     @Published private(set) var downloading: Set<String> = []
+    /// Goes up whenever a file in the library changes on disk, so open pages can reload what they show.
+    @Published private(set) var revision = 0
+    @Published private(set) var projects: [WritingProject] = []
+    private var watcher: FolderWatcher?
 
     /// The skill's downloader, from the install step's link in ~/.claude/skills.
     var fetchScript: URL {
-        fm.homeDirectoryForCurrentUser.appendingPathComponent(".claude/skills/researcher-pal/scripts/fetch_paper.py")
+        AppPaths.script("fetch_paper.py")
     }
 
     enum FetchResult {
@@ -59,14 +135,23 @@ final class Library: ObservableObject {
     private let fm = FileManager.default
 
     init() {
-        root = fm.homeDirectoryForCurrentUser.appendingPathComponent("researcher-pal/papers")
+        root = AppPaths.home.appendingPathComponent("papers")
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         refresh()
+        // Anything that changes in the library (the assistant writing a file, an edit in another editor) shows up
+        // without a Refresh. The app's own rendered pages (.rp-*) are ignored, or showing a page would count as a
+        // change to it.
+        watcher = FolderWatcher(AppPaths.home) { [weak self] paths in
+            guard paths.contains(where: { !URL(fileURLWithPath: $0).lastPathComponent.hasPrefix(".rp-") }) else { return }
+            // FSEvents delivers on the main queue (see FolderWatcher).
+            MainActor.assumeIsolated {
+                self?.refresh()
+                self?.revision += 1
+            }
+        }
     }
 
-    var knowledgeGraph: URL {
-        root.deletingLastPathComponent().appendingPathComponent("knowledge_graph.md")
-    }
+    var knowledgeGraph: URL { AppPaths.knowledgeGraph }
 
     /// Case studies of real incidents, next to the papers folder.
     var caseStudiesRoot: URL {
@@ -76,7 +161,11 @@ final class Library: ObservableObject {
     func refresh() {
         let list = { (folder: URL) in (try? self.fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [] }
         let all = list(root).compactMap { load($0) } + list(caseStudiesRoot).compactMap { load($0, kind: .caseStudy) }
-        papers = all.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        let sorted = all.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        // Publish only a real change, so an unrelated file event doesn't redraw every view.
+        if sorted != papers { papers = sorted }
+        let found = WritingProject.all()
+        if found != projects { projects = found }
     }
 
     private func load(_ dir: URL, kind: Paper.Kind = .paper) -> Paper? {
@@ -119,7 +208,15 @@ final class Library: ObservableObject {
             kind: kind,
             sources: fm.fileExists(atPath: dir.appendingPathComponent("sources.md").path)
                 ? dir.appendingPathComponent("sources.md") : nil,
-            origin: origin
+            origin: origin,
+            progress: ProgressFile.read(in: dir),
+            quiz: fm.fileExists(atPath: dir.appendingPathComponent("quiz/questions.json").path)
+                ? dir.appendingPathComponent("quiz/questions.json") : nil,
+            openQuestions: fm.fileExists(atPath: dir.appendingPathComponent("ideas/open_questions.md").path)
+                ? dir.appendingPathComponent("ideas/open_questions.md") : nil,
+            stretch: Set(exercises.filter { folder in
+                (try? String(contentsOf: folder.appendingPathComponent("README.md"), encoding: .utf8)).map(Paper.isStretch(readme:)) ?? false
+            }.map(\.lastPathComponent))
         )
     }
 
@@ -140,13 +237,24 @@ final class Library: ObservableObject {
 
     // MARK: - adding papers
 
-    /// A folder name for `name`: lowercase words joined by hyphens, at most 60 characters.
-    static func baseSlug(_ name: String) -> String {
-        // Cut to length first, then trim, so a cut that lands on a hyphen doesn't leave one at the end.
-        return String(name.lowercased()
+    /// A folder name for `name`: lowercase words joined by hyphens, at most 60 characters, cut between words
+    /// (a cut in the middle of one gave folders like "…models-with-longte").
+    nonisolated static func baseSlug(_ name: String, limit: Int = 60) -> String {
+        let hyphens = CharacterSet(charactersIn: "-")
+        let full = name.lowercased()
             .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
-            .prefix(60))
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            .trimmingCharacters(in: hyphens)
+        guard full.count > limit else { return full }
+        let cut = full.prefix(limit)
+        // Already between words if the next character is a hyphen.
+        if full[full.index(full.startIndex, offsetBy: limit)] == "-" {
+            return cut.trimmingCharacters(in: hyphens)
+        }
+        // Otherwise drop the partial last word, unless that is most of the name (one very long word).
+        if let last = cut.lastIndex(of: "-"), cut.distance(from: cut.startIndex, to: last) >= limit / 3 {
+            return String(cut[..<last]).trimmingCharacters(in: hyphens)
+        }
+        return String(cut)
     }
 
     /// `baseSlug`, made unique among the folders that already exist.
@@ -258,7 +366,7 @@ final class Library: ObservableObject {
         return lines.suffix(12).joined(separator: "\n")
     }
 
-    static func arxivID(from text: String) -> String? {
+    nonisolated static func arxivID(from text: String) -> String? {
         let patterns = [#"arxiv\.org/(?:abs|pdf)/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$"#,
                         #"arxiv[:\s]+([\w.\-/]+)"#,
                         #"^\s*(\d{4}\.\d{4,5})(?:v\d+)?\s*$"#,
@@ -277,5 +385,116 @@ final class Library: ObservableObject {
     func delete(_ paper: Paper) throws {
         try fm.trashItem(at: paper.directory, resultingItemURL: nil)
         refresh()
+    }
+
+    // MARK: - knowledge graph
+
+    /// Records a paper's concepts in the knowledge graph as "seen" (analyzed, not yet practiced), with the skill's
+    /// own script, so the graph exists from the first analysis instead of only after tutoring.
+    private var topicWrites: [String] = []
+
+    func seedKnowledgeGraph(for directory: URL, done: ((Bool, String) -> Void)? = nil) {
+        let script = AppPaths.script("knowledge_graph.py")
+        guard fm.fileExists(atPath: script.path),
+              fm.fileExists(atPath: directory.appendingPathComponent("concept_graph.md").path) else {
+            done?(false, "The knowledge graph script isn't installed (\(script.path)).")
+            return
+        }
+        let command = "exec python3 " + [script.path, "seed", directory.path, "--graph", knowledgeGraph.path]
+            .map(Shell.quote).joined(separator: " ")
+        Shell.run(command) { status, output in done?(status == 0, output) }
+    }
+
+    /// Seeds every analyzed paper and case study that the graph doesn't list yet, one after another.
+    func seedMissingPapers(done: ((String?) -> Void)? = nil) {
+        let graph = (try? String(contentsOf: knowledgeGraph, encoding: .utf8)) ?? ""
+        // The graph writes paths percent-encoded (a folder name may have spaces).
+        func listed(_ directory: URL) -> Bool {
+            graph.contains(directory.path)
+                || graph.contains(directory.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? directory.path)
+        }
+        let fresh = papers.filter { $0.isLearned && !listed($0.directory) }
+        var pending = fresh.map(\.directory)
+        var problem: String?
+        func next() {
+            guard !pending.isEmpty else {
+                // A paper seeded only now may already have exercises passed (in the app or with the tutor).
+                for paper in fresh { recordPassedExercises(of: paper) }
+                done?(problem)
+                return
+            }
+            seedKnowledgeGraph(for: pending.removeFirst()) { ok, output in
+                if !ok && problem == nil { problem = output.trimmingCharacters(in: .whitespacesAndNewlines) }
+                next()
+            }
+        }
+        next()
+    }
+
+    /// Marks as learned the topics of every exercise this paper's progress file says was passed.
+    func recordPassedExercises(of paper: Paper) {
+        let passed = paper.progress.filter { $0.value.status == .passed }.keys.sorted()
+        guard !passed.isEmpty, let file = paper.conceptGraph,
+              let graph = try? String(contentsOf: file, encoding: .utf8) else { return }
+        for exercise in passed {
+            setTopics(ConceptEntry.concepts(forExercise: exercise, in: graph), status: "learned",
+                      evidence: "exercise \(exercise.prefix(2)) passed", paper: paper.directory)
+        }
+    }
+
+    /// Moves topics forward in the knowledge graph (the script never moves one backward). One command for all of
+    /// them, run in order: two writers at once would each read the old file and one change would be lost.
+    func setTopics(_ ids: [String], status: String, evidence: String, paper directory: URL) {
+        let script = AppPaths.script("knowledge_graph.py")
+        guard !ids.isEmpty, fm.fileExists(atPath: script.path) else { return }
+        let command = ids.map { id in
+            "python3 " + [script.path, "set", id, status, "--evidence", evidence,
+                          "--paper-dir", directory.path, "--graph", knowledgeGraph.path]
+                .map(Shell.quote).joined(separator: " ")
+        }.joined(separator: " && ")
+        topicWrites.append(command)
+        if topicWrites.count == 1 { runNextTopicWrite() }
+    }
+
+    private func runNextTopicWrite() {
+        guard let command = topicWrites.first else { return }
+        Shell.run(command) { [weak self] status, output in
+            if status != 0 { NSLog("knowledge graph update failed (%d): %@", status, output) }
+            self?.topicWrites.removeFirst()
+            self?.refresh()
+            self?.runNextTopicWrite()
+        }
+    }
+}
+
+/// Watches a folder and everything under it (FSEvents), reporting the paths that changed about half a second
+/// after they do.
+final class FolderWatcher {
+    private var stream: FSEventStreamRef?
+    private let handler: ([String]) -> Void
+
+    init(_ folder: URL, handler: @escaping ([String]) -> Void) {
+        self.handler = handler
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                           retain: nil, release: nil, copyDescription: nil)
+        let callback: FSEventStreamCallback = { _, info, count, paths, _, _ in
+            guard let info else { return }
+            let watcher = Unmanaged<FolderWatcher>.fromOpaque(info).takeUnretainedValue()
+            let list = (unsafeBitCast(paths, to: NSArray.self) as? [String]) ?? []
+            watcher.handler(Array(list.prefix(count)))
+        }
+        let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)
+        guard let stream = FSEventStreamCreate(nil, callback, &context, [folder.path] as CFArray,
+                                               FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5, flags) else { return }
+        self.stream = stream
+        FSEventStreamSetDispatchQueue(stream, .main)
+        FSEventStreamStart(stream)
+    }
+
+    deinit {
+        guard let stream else { return }
+        FSEventStreamStop(stream)
+        FSEventStreamInvalidate(stream)
+        FSEventStreamRelease(stream)
     }
 }

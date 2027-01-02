@@ -1,5 +1,7 @@
 # NeurIPS 2026: rules for this paper
 
+> **Rules for:** NeurIPS 2026 · **Checked:** 2026-09-15 · **Source:** <https://neurips.cc/Conferences/2026/CallForPapers>
+
 > P2 of paper-writer. Built-in profile: `references/venues/neurips.md`. Re-verified on **2026-09-15** against the
 > [call for papers](https://neurips.cc/Conferences/2026/CallForPapers), the [main track handbook](https://neurips.cc/Conferences/2026/MainTrackHandbook)
 > and the [official style files](https://media.neurips.cc/Conferences/NeurIPS2026/Formatting_Instructions_For_NeurIPS_2026.zip).

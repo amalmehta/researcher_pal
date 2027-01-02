@@ -7,8 +7,9 @@
 4. Coded exercise: `impl.py` stub and the matching `.solutions/…/impl.py`
 5. Coded exercise: `test_impl.py`
 6. Worked problem: `README.md`, `answer.md`, `.solutions/…/solution.md`
-7. Final exercise
-8. Verification
+7. Stretch exercise
+8. Final exercise
+9. Verification
 
 ---
 
@@ -248,7 +249,41 @@ step is justified. A different valid route is fine.
 
 ---
 
-## 7. Final exercise (`NN_final_<name>/`)
+## 7. Stretch exercise
+
+One per paper, optional, and clearly harder: an edge case the paper waves through, a derivation
+it calls easy, a claim the paper only suspects, or a result tested at a size where the
+approximation starts to break. It uses the same files as any other exercise (section 3 or 6,
+with its reference solution in `.solutions/`), with two differences in the README:
+
+```markdown
+# NN · <Concept name> (stretch, optional)
+
+**Goal:** <what you'll build or derive>
+
+**Why this one is harder:** <what makes it hard, in a sentence or two. Skipping it costs nothing:
+no other exercise builds on it.>
+
+**Read first:** … (the rest as in section 3 or 6)
+```
+
+The rules, all of which the checker enforces or warns about:
+
+| | |
+|---|---|
+| **How it is marked** | The README's title (its first `# ` line) ends with `(stretch, optional)`, spelled exactly so. Nothing else marks it: not the folder name, not a file. |
+| **Why it is harder** | A line starting `**Why this one is harder:**`, with text after it. |
+| **Where it goes** | The last folder: `NN` is one more than the final exercise's number. Adding one to an older paper therefore renames nothing. |
+| **What may use it** | Nothing. No other exercise's code mentions its folder name (no `load("NN_<name>")`). It may itself load earlier exercises. |
+| **Tests** | As for any exercise: the stub fails, the reference solution passes in under a minute. |
+| **Progress** | Not counted. The paper is finished when the ordinary exercises are passed; the checker reports "N exercises … and 1 stretch exercise", and progress on it apart from the rest. |
+| **Concept graph** | Listed on its concept's **Exercise:** line like any exercise, with "(stretch, optional)" after the path. |
+
+---
+
+## 8. Final exercise (`NN_final_<name>/`)
+
+The last of the ordinary exercises. Only the stretch exercise (section 7) is numbered after it.
 
 **Coded papers:** same files as a coded exercise, plus:
 - `impl.py` exposes a top-level function such as `train_and_evaluate(seed=0)` or
@@ -259,13 +294,34 @@ step is justified. A different valid route is fine.
   qualitative claim with thresholds (e.g. `accuracy > 0.9`, or a fitted exponent within
   a stated tolerance of the paper's) and the runtime.
 - Time the reference solution and keep it under 5 minutes on CPU. Say in the README how long it takes.
+  Don't make a test assert that wall-clock time: a busy machine fails it with nothing wrong. Bound the work
+  instead (steps, batches or samples drawn), and keep at most a very generous guard against a hang.
 
 **Theory papers:** a capstone worked problem (section 6) whose target is the paper's main
 theorem or central argument, broken into parts that reuse the earlier problems.
 
+**Both kinds:** the README has this section, after "The result we reproduce" (or "Problem"),
+and the test asserts against the value it states. Fill the reference solution's column by
+running it; if it can't be run, say so and give the value the test's threshold guarantees.
+
+```markdown
+## Compared with the paper
+
+| | |
+|---|---|
+| **Claim** | <the claim being reproduced> (<Table t / Fig. k / Eq. (n)>) |
+| **Paper's value** | <the number, with its error bar if the paper gives one; or "qualitative: <what the figure shows>"> |
+| **Reference solution, toy scale** | <the number it gets, with the seed and size> |
+| **The test accepts** | <the tolerance or threshold in test_impl.py> |
+| **What differs, and why that's fine** | <size, data, estimator, number of runs; and why the comparison still means something> |
+```
+
+One row per claim if the exercise reproduces several. When the paper's claim is qualitative,
+name the measurable stand-in the test uses and say why it stands for the claim.
+
 ---
 
-## 8. Verification
+## 9. Verification
 
 Run the skill's checker with the chosen interpreter. It must be clean before the learner sees
 any exercise:
@@ -278,7 +334,11 @@ For each coded exercise on its own, it requires the untouched stub to fail with 
 failures (a pytest crash, a collection error or "no tests collected" doesn't count) and the
 reference solution, overlaid on a copy, to pass within the time limit (1 minute; 5 for the final
 exercise). It also checks that every exercise has its README and reference solution and that no
-solution code leaked into the learner's files.
+solution code leaked into the learner's files, warns when the final exercise's README has no
+`## Compared with the paper` section or the paper has no stretch exercise, holds the stretch
+exercise to section 7's rules, and validates the quiz (`quiz/questions.json` and
+`.solutions/quiz.json`) and the review questions (`review/questions.json`), both described in
+SKILL.md after step 6.
 
 For worked problems, re-read `solution.md` against the paper: the final result must
 match the cited equation, and every point in "A complete answer shows" must be covered.

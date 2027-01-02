@@ -1,0 +1,48 @@
+{
+  "answers": {
+    "q01": {
+      "correct": 2,
+      "why": "§3.2.1: the authors suspect that for large $d_k$ the dot products grow large in magnitude, pushing the softmax into regions with extremely small gradients. Footnote 4 gives the reason: with independent components of mean 0 and variance 1, $q \\cdot k$ has variance $d_k$."
+    },
+    "q02": {
+      "correct": 0,
+      "why": "§3.2.1: the softmax is applied to one query's scores against all keys \"to obtain the weights on the values\", so each row of the weight matrix (one query) is a distribution over keys. Normalizing over the other axis is the classic bug."
+    },
+    "q03": {
+      "correct": 3,
+      "why": "§3.1: the mask, together with the output embeddings being offset by one position, ensures that the prediction for position $i$ depends only on the known outputs before $i$. §3.2.3 calls this preserving the auto-regressive property. Without it the model copies the future, which it never has at generation time."
+    },
+    "q04": {
+      "correct": 1,
+      "why": "§3.2.2: because each head has a reduced dimension, the total cost is similar to single-head attention with full dimensionality; and multi-head attention lets the model jointly attend to information from different representation subspaces at different positions, which averaging in a single head inhibits."
+    },
+    "q05": {
+      "correct": 0,
+      "why": "§3.2.3: in encoder-decoder attention the queries come from the previous decoder layer, and the memory keys and values come from the output of the encoder. Figure 1 shows every decoder layer reading the same encoder output. Swapping the roles still runs when source and target have equal length, which is why it is a classic bug."
+    },
+    "q06": {
+      "correct": 2,
+      "why": "§3.5: the model has no recurrence and no convolution, so information about position has to be injected for it to use the order of the sequence. Attention and the position-wise feed-forward network treat every position identically, so without the encodings a shuffled input just gives a shuffled output."
+    },
+    "q07": {
+      "correct": 1,
+      "why": "Eq. (3): the two branches meet at $step\\_num = warmup\\_steps$, where the rate is $(d_{model} \\cdot warmup\\_steps)^{-0.5}$, so doubling the warmup divides the peak by $\\sqrt{2}$. After the warmup the minimum is $step\\_num^{-0.5}$, which doesn't contain $warmup\\_steps$ at all."
+    },
+    "q08": {
+      "correct": 3,
+      "why": "§5.4: label smoothing \"hurts perplexity, as the model learns to be more unsure, but improves accuracy and BLEU score\". The loss can no longer reach zero, and dropout is used alongside it, not replaced."
+    },
+    "q09": {
+      "correct": 0,
+      "why": "§4 and Table 1: self-attention layers are faster than recurrent layers when the sequence length $n$ is smaller than the representation dimensionality $d$, and the maximum path length between any two positions is $O(1)$, against $O(n)$ for a recurrent layer."
+    },
+    "q10": {
+      "correct": 2,
+      "why": "§5.4: dropout is applied \"to the output of each sub-layer, before it is added to the sub-layer input and normalized\". §3.1 gives the wrapper as LayerNorm(x + Sublayer(x)); the residual path itself is never dropped."
+    },
+    "q11": {
+      "correct": 1,
+      "why": "§3.4: the same weight matrix is shared between the two embedding layers and the pre-softmax linear transformation, and in the embedding layers those weights are multiplied by $\\sqrt{d_{model}}$. One matrix can only index both languages if they share a vocabulary, which §5.1 provides for English-German (a shared source-target vocabulary of about 37000 tokens)."
+    }
+  }
+}

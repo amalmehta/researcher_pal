@@ -1,0 +1,3 @@
+{"type": "_fixture_note", "note": "HAND-WRITTEN, not recorded. A turn that fails the way ClaudeRunner.swift documents: subtype says success but is_error is true (an expired login, say)."}
+{"type": "system", "subtype": "init", "session_id": "hand-written-session-0002"}
+{"type": "result", "subtype": "success", "is_error": true, "session_id": "hand-written-session-0002", "num_turns": 0, "total_cost_usd": 0.0, "result": "Invalid API key \u00b7 Please run /login", "errors": ["hand-written second reason"]}

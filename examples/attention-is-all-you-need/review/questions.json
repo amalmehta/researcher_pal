@@ -1,0 +1,159 @@
+{
+  "questions": [
+    {
+      "topic": "probability_distribution",
+      "question": "What two conditions make a list of numbers a probability distribution?",
+      "answer": "Every number is non-negative and together they sum to 1. Attention weights are one such distribution over the keys, for each query."
+    },
+    {
+      "topic": "softmax",
+      "question": "What does softmax do to a list of scores, and what changes if you add the same constant to all of them?",
+      "answer": "It turns them into a probability distribution, $e^{z_i} / \\sum_j e^{z_j}$, in which bigger scores get exponentially more mass. Adding a constant to every score changes nothing."
+    },
+    {
+      "topic": "dot_product",
+      "question": "When is the dot product of two vectors large, and how do you get every query-key dot product at once?",
+      "answer": "When the vectors point the same way; it also grows with their length and dimension. The matrix product $QK^\\top$ computes all of them in one multiply."
+    },
+    {
+      "topic": "layer_norm",
+      "question": "What does layer normalization normalize over?",
+      "answer": "The features of each position's vector (to mean 0 and variance 1, followed by a learned scale and shift). It does not normalize over the batch, so it behaves the same at any batch size."
+    },
+    {
+      "topic": "residual",
+      "question": "What is a residual connection, and what does it require of a layer's input and output?",
+      "answer": "Output = input + the layer's change, which gives gradients a direct path through the identity. Input and output must have the same size, which is why every sub-layer outputs $d_{model} = 512$."
+    },
+    {
+      "topic": "dropout",
+      "question": "What does dropout do during training, and at evaluation?",
+      "answer": "In training it zeroes each activation with probability $P_{drop}$ and scales the survivors by $1/(1 - P_{drop})$. At evaluation it is switched off."
+    },
+    {
+      "topic": "token_embed",
+      "question": "What is a token embedding, and what does the output projection do?",
+      "answer": "A lookup table with one row per token: token $t$ becomes row $E_t$. The output side does the reverse: a linear map to $V$ logits, then a softmax over the vocabulary."
+    },
+    {
+      "topic": "cross_entropy",
+      "question": "What is the cross-entropy loss, and how does perplexity relate to it?",
+      "answer": "$-\\log$ of the probability the model gives the correct token, averaged over tokens. Perplexity is $e$ raised to the cross-entropy."
+    },
+    {
+      "topic": "adam",
+      "question": "What does Adam adapt, and which of the paper's settings is unusual?",
+      "answer": "A step size per parameter, from running averages of the gradient ($\\beta_1$) and of its square ($\\beta_2$). The paper uses $\\beta_2 = 0.98$ instead of the usual 0.999 (§5.3)."
+    },
+    {
+      "topic": "rnn_limits",
+      "question": "Why does recurrence get in the way of parallel training and of long-range dependencies?",
+      "answer": "Each hidden state depends on the previous one, so the positions of a sequence are computed one after another, and a signal between two distant tokens has to pass through every step in between."
+    },
+    {
+      "topic": "encoder_decoder",
+      "question": "What do the encoder and the decoder each do?",
+      "answer": "The encoder maps the whole source sequence to continuous vectors $z$. The decoder writes the output one token at a time, feeding its own previous outputs back in as input."
+    },
+    {
+      "topic": "attention_fn",
+      "question": "What does an attention function return for a query?",
+      "answer": "A weighted sum of the values, where each value's weight comes from how compatible its key is with the query."
+    },
+    {
+      "topic": "dk_scaling",
+      "question": "Why does the paper divide the dot products by $\\sqrt{d_k}$?",
+      "answer": "With independent unit-variance components a dot product has variance $d_k$, so scores grow with the dimension and push the softmax to where its gradients are extremely small. Dividing by $\\sqrt{d_k}$ brings the spread back to about 1. The paper presents this as a suspicion (§3.2.1, footnote 4)."
+    },
+    {
+      "topic": "sdpa",
+      "question": "Write scaled dot-product attention, and say which axis the softmax runs over.",
+      "answer": "$\\mathrm{Attention}(Q,K,V) = \\mathrm{softmax}(QK^\\top/\\sqrt{d_k})\\,V$. The softmax runs over the keys, so each query's weights sum to 1."
+    },
+    {
+      "topic": "causal_mask",
+      "question": "Which positions may decoder position $i$ attend to, and how is that enforced?",
+      "answer": "Positions up to and including $i$. The scores of the illegal connections are set to $-\\infty$ before the softmax, so they get exactly zero weight."
+    },
+    {
+      "topic": "mha",
+      "question": "What does multi-head attention do, and why does it cost about the same as a single head?",
+      "answer": "It runs $h$ attentions in parallel, each on its own learned projections of the queries, keys and values, then concatenates the results and applies $W^O$. Each head works in $d_k = d_{model}/h$ dimensions, so the total is about one full-width head."
+    },
+    {
+      "topic": "attention_uses",
+      "question": "Name the three ways the Transformer uses attention. In the third, where do the queries, keys and values come from?",
+      "answer": "Encoder self-attention, masked decoder self-attention, and encoder-decoder attention. In the last, queries come from the previous decoder layer, and keys and values from the encoder's final output."
+    },
+    {
+      "topic": "sublayer",
+      "question": "How is every sub-layer of the Transformer wrapped?",
+      "answer": "$\\mathrm{LayerNorm}(x + \\mathrm{Sublayer}(x))$, with dropout applied to the sub-layer's output before it is added (§3.1, §5.4)."
+    },
+    {
+      "topic": "ffn",
+      "question": "What is the position-wise feed-forward network?",
+      "answer": "$\\mathrm{FFN}(x) = \\max(0, xW_1 + b_1)W_2 + b_2$: two linear maps with a ReLU between them ($d_{model} = 512$ to $d_{ff} = 2048$ and back), applied to each position separately with the same weights."
+    },
+    {
+      "topic": "shared_embeddings",
+      "question": "Which weight matrices does the model share, and what are the embeddings multiplied by?",
+      "answer": "One matrix serves as the source embedding, the target embedding and the pre-softmax linear projection. In the embedding layers it is multiplied by $\\sqrt{d_{model}}$ (§3.4)."
+    },
+    {
+      "topic": "pos_encoding",
+      "question": "How does the model encode position, and how is the encoding combined with the token embedding?",
+      "answer": "With sines and cosines of different frequencies: dimension $2i$ is $\\sin(pos/10000^{2i/d_{model}})$ and dimension $2i+1$ the cosine of the same angle. The encoding is added to the embedding."
+    },
+    {
+      "topic": "encoder_layer",
+      "question": "What are the two sub-layers of an encoder layer, and how many layers are stacked?",
+      "answer": "Multi-head self-attention, then a position-wise feed-forward network, each wrapped in a residual connection and layer normalization. $N = 6$ layers, identical in structure but not sharing weights."
+    },
+    {
+      "topic": "decoder_layer",
+      "question": "What does a decoder layer have that an encoder layer does not?",
+      "answer": "A third sub-layer in the middle, which attends over the encoder's output. Its self-attention is also masked, so a position cannot attend to later positions."
+    },
+    {
+      "topic": "transformer",
+      "question": "Trace the Transformer from source tokens to output probabilities.",
+      "answer": "Embeddings times $\\sqrt{d_{model}}$ plus positional encodings go through the encoder stack to give the memory. The shifted target tokens, embedded the same way, go through the decoder stack, which reads the memory; a tied linear projection and a softmax give the next-token probabilities."
+    },
+    {
+      "topic": "why_self_attention",
+      "question": "Compare a self-attention layer with a recurrent layer on cost per layer and on maximum path length.",
+      "answer": "Self-attention costs $O(n^2 \\cdot d)$ per layer with path length $O(1)$; a recurrent layer costs $O(n \\cdot d^2)$ with path length $O(n)$ (Table 1). Self-attention is the cheaper one when the sequence length $n$ is smaller than the dimension $d$."
+    },
+    {
+      "topic": "lr_schedule",
+      "question": "Describe the paper's learning-rate schedule.",
+      "answer": "$lrate = d_{model}^{-0.5} \\cdot \\min(step\\_num^{-0.5},\\ step\\_num \\cdot warmup\\_steps^{-1.5})$: it rises linearly for the first $warmup\\_steps = 4000$ steps, then decays like $1/\\sqrt{step\\_num}$."
+    },
+    {
+      "topic": "label_smoothing",
+      "question": "What is label smoothing, and what does the paper say it does to perplexity and BLEU?",
+      "answer": "Training toward a target that keeps some probability ($\\epsilon_{ls} = 0.1$) off the correct token, so the model stays a little unsure. It hurts perplexity but improves accuracy and BLEU (§5.4)."
+    },
+    {
+      "topic": "training_setup",
+      "question": "How are the training batches put together, and what hardware trains the base model?",
+      "answer": "Sentence pairs are grouped by approximate length into batches of about 25,000 source and 25,000 target tokens. The base model trains on 8 P100 GPUs for 100,000 steps, about 12 hours."
+    },
+    {
+      "topic": "inference",
+      "question": "Which two techniques produce the reported translations at inference time?",
+      "answer": "Averaging the weights of the last checkpoints (5 for the base model, 20 for the big one), and beam search with beam size 4 and length penalty $\\alpha = 0.6$."
+    },
+    {
+      "topic": "model_variations",
+      "question": "What do the Table 3 ablations say about the number of attention heads?",
+      "answer": "With the amount of computation held constant, a single head is 0.9 BLEU worse than the best setting, and too many heads also lowers quality."
+    },
+    {
+      "topic": "results",
+      "question": "What BLEU scores does the big Transformer reach on English-German and English-French?",
+      "answer": "28.4 on WMT14 English-German and 41.8 on English-French (Table 2)."
+    }
+  ]
+}

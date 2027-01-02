@@ -46,10 +46,19 @@ const PARAMS = [
 ];
 
 // One idea per step. Captions support inline TeX between $…$. Durations are seconds.
+// A step may carry predict: { question, options (2–4), answer (index of the right option), explain }. The player
+// pauses just before that step and asks; the step then shows the answer. Use one or two per animation, always
+// about what is going to happen next, never trivia. The viewer can turn them off with "Skip questions".
 const STEPS = [
   { caption: "Start with raw scores (logits) $z$ for four options. They can be any real number.", duration: 2.5 },
   { caption: "Divide by the temperature ${\\color{#f4d35e}T}$. Try the slider: small $T$ stretches the gaps, large $T$ squashes them.", duration: 3 },
-  { caption: "Exponentiate. Everything becomes positive, and the biggest score pulls far ahead.", duration: 3 },
+  { caption: "Exponentiate. Everything becomes positive, and the biggest score pulls far ahead.", duration: 3,
+    predict: {
+      question: "Next we exponentiate. At $T = 1$ the top two scores are 2.0 and 1.0. What happens to the gap between them?",
+      options: ["It stays a difference of 1", "The top one becomes about 2.7 times the runner-up", "The order can flip"],
+      answer: 1,
+      explain: "$e^{2.0}/e^{1.0} = e \\approx 2.7$. Exponentiating turns differences into ratios, and it never changes the order.",
+    } },
   { caption: "Divide by the total so the bars sum to 1. That's the softmax.", duration: 3 },
 ];
 

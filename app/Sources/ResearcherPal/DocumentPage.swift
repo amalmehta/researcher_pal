@@ -69,6 +69,7 @@ enum DocumentPage {
     table .katex { font-size: 1.05em; }
     th, td, table { text-align: left; }
     a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+    .cite { cursor: pointer; } .cite:hover { text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
     strong { font-weight: 650; }
     code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--card);
            border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
@@ -388,6 +389,23 @@ enum DocumentPage {
           renderMarkdown("**Step " + f.step + " of " + f.of + ".** " + f.caption).replace(/^\s*<p>|<\/p>\s*$/g, "") +
           "</figcaption></div>").join("");
       marker.replaceWith(fig);
+    }
+    // Citations open the paper at that place (in the app; a plain browser or the PDF export has nowhere to send them):
+    // each entry's "Source:" line, and the coverage table's first column.
+    if (!PRINT && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.rp) {
+      out.querySelectorAll("li").forEach(li => {
+        const m = li.textContent.match(/^\s*Source:\s*(.+)$/s);
+        if (m && li.querySelector("strong")) { li.dataset.cite = m[1].trim(); li.classList.add("cite"); li.title = "Show this in the paper"; }
+      });
+      out.querySelectorAll("h2").forEach(h => {
+        if (!/^coverage/i.test(h.textContent.trim())) return;
+        let table = h.nextElementSibling;
+        while (table && table.tagName !== "TABLE" && table.tagName !== "H2") table = table.nextElementSibling;
+        if (!table || table.tagName !== "TABLE") return;
+        table.querySelectorAll("tbody tr td:first-child").forEach(td => {
+          td.dataset.cite = td.textContent.trim(); td.classList.add("cite"); td.title = "Show this in the paper";
+        });
+      });
     }
     if (location.hash) { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); t && t.scrollIntoView(); }
     """#

@@ -17,6 +17,27 @@ With $t = 20{,}000$ and $m_0 = m = 5$:
 
 **Not reproduced:** the real-network data (Fig. 1), model B, $t = 200{,}000$.
 
+## Compared with the paper
+
+| | Claim | Paper's value | Reference solution at toy scale (seed 0) | The test accepts |
+|---|---|---|---|---|
+| 1 | Degree exponent $\gamma$ of the model (¶8, Fig. 2A; ¶10, E8) | $2.9 \pm 0.1$ in simulation, 3 analytically | 2.92 | $2.7 \le \gamma \le 3.3$ |
+| 2 | Degree grows as $t^{1/2}$: $k_i(t) = m(t/t_i)^{0.5}$ (¶10, E6; Fig. 2C) | exponent 0.5, so slope $-0.5$ against arrival time $t_i$ | slope $-0.51$ | $-0.6 \le$ slope $\le -0.4$ |
+| 3 | Without preferential attachment there are no hubs (¶9, Fig. 2B) | qualitative: model A's $P(k)$ decays exponentially | largest degree 463 (model) against 57 (model A) | largest degree of the model more than 4 times model A's |
+
+Seeds 1 and 2 give $\gamma$ = 2.93 and 2.92, and slopes of $-0.49$ and $-0.49$, so the thresholds aren't passed by luck.
+
+**What differs from the paper's setup, and why that's acceptable.**
+- *Size.* The paper's Fig. 2A runs $t = 150{,}000$ and $200{,}000$ steps; this exercise runs 20,000 so it finishes on a laptop.
+  The paper's claim is that $P(k)$ is stationary (¶8), so the exponent shouldn't depend on $t$, but a smaller network has a
+  shorter, noisier tail, which is why the test allows $\pm 0.3$ around 3 and not the paper's $\pm 0.1$.
+- *How $\gamma$ is measured.* The paper reads a slope off a log-log plot. The provided `fit_power_law_exponent` is a
+  maximum-likelihood fit over $k \ge 20$ (**not in paper**). It is steadier on a small sample, and it estimates the same exponent.
+- *How the slope 1/2 is measured.* Fig. 2C follows two vertices through time. `growth_exponent` instead compares all vertices
+  at the final time, averaged in bins of arrival time. E6 predicts both: $k_i \propto t^{1/2}$ at fixed $t_i$, and $k_i \propto t_i^{-1/2}$ at fixed $t$.
+- *Starting graph.* A complete graph on $m_0$ vertices (**not in paper**; the paper doesn't say). It adds 10 edges to 100,000, which doesn't move the tail.
+- *Claim 3 has no number in the paper.* "No hubs" is tested through the largest degree, a stand-in for the exponential tail of Fig. 2B.
+
 ## What's provided and what you implement
 
 Provided in `impl.py` (measurement tools, not from the paper):

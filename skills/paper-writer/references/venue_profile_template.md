@@ -7,6 +7,26 @@ save it as `paper/<slug>/<venue>/venue.md`.
 **Rules change every year.** A profile is a starting point, never the authority. At P2, re-read the
 current CFP and author guide, correct the profile, and list every change in `venue_report.md`.
 
+## The dated header
+
+Every profile, built-in or per paper (`paper/<slug>/<venue>/venue.md`), starts with one line that says how old
+its rules are. It is plain Markdown, and `scripts/check_paper.py` reads it:
+
+```markdown
+> **Rules for:** NeurIPS 2026 · **Checked:** 2026-09-15 · **Source:** <https://neurips.cc/Conferences/2026/CallForPapers>
+```
+
+| Field | What goes in it |
+|---|---|
+| `**Rules for:**` | the venue and the cycle the rules below were really written for. If the 2027 call isn't out and you are using the 2026 rules, this says 2026. The last four-digit year in the field is read as the cycle. |
+| `**Checked:**` | the date (`YYYY-MM-DD`) someone last read these rules **on the official page**. Looking for a newer call and not finding one doesn't move this date; record that in a note under the header instead ("2027 call not yet published, looked on …"). |
+| `**Source:**` | one official URL to re-read first, normally the call for papers: bare, in `<…>`, or as a Markdown link. More links go on an `**Other sources:**` line below. |
+
+Keep the three fields on one line, separated by ` · `, in the first blockquote of the file. `check_paper.py`
+**warns** (it never fails on this) when `Checked` is more than 180 days before today, or when the paper folder's
+year (`neurips2027`) is later than the `Rules for` year, and names the `Source` to re-read. A profile that only
+partly re-verified its rules says which rows under the header, and marks the unverified rows in place.
+
 ## How to build or refresh a profile
 
 1. Find the official pages: the call for papers, the author guide or handbook, the LLM/AI policy, and
@@ -27,8 +47,9 @@ current CFP and author guide, correct the profile, and list every change in `ven
 ```markdown
 # <Venue> <year>
 
-> **Cycle:** <which year's rules these are> · **Last checked:** <YYYY-MM-DD>
-> **Sources:** [CFP](<url>) · [Author guide](<url>) · [AI policy](<url>) · [Style files](<url>)
+> **Rules for:** <Venue> <year these rules are really for> · **Checked:** <YYYY-MM-DD> · **Source:** <official CFP URL>
+>
+> **Other sources:** [Author guide](<url>) · [AI policy](<url>) · [Style files](<url>)
 
 ## Deadlines
 | Item | Date (time zone) |
@@ -84,7 +105,10 @@ current CFP and author guide, correct the profile, and list every change in `ven
 
 ## Using a profile
 
-- **P2:** compare the profile with the current CFP. Update the profile and record each difference in `venue_report.md`.
+- **P2:** read the header first. If `Checked` is over 180 days old or `Rules for` is an earlier cycle than the
+  target, re-read the official call before trusting anything below it. Compare the profile with the current CFP,
+  update it (with a new `Checked` date and `Source`), and record each difference in `venue_report.md`.
 - **P3:** size the outline to the page limit and required sections.
 - **P4:** use the measured widths with `assets/figure_style.py`.
-- **P7:** `scripts/check_paper.py` reads the page limit and anonymity settings you pass it from the profile.
+- **P7:** `scripts/check_paper.py` reads the page limit and anonymity settings you pass it from the profile, and
+  reads the header of `venue.md` itself for the freshness warning.

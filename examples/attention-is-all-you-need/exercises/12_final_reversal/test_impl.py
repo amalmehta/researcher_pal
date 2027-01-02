@@ -37,9 +37,29 @@ def test_greedy_decode_agrees_with_teacher_forcing_on_its_own_output():
     )
 
 
+# The training budget, counted in sequences drawn from make_batch, so it does not depend on how busy
+# the machine is: 1500 steps of 64 sequences, plus the 500 held out for evaluation.
+SEQUENCE_BUDGET = 1500 * 64 + 500
+# Wall-clock time is only a guard against a run that hangs. The reference solution takes about a minute.
+HANG_GUARD_SECONDS = 20 * 60
+
+
 @pytest.fixture(scope="module")
 def results():
-    return impl.train_and_evaluate(seed=0)
+    drawn = {"sequences": 0}
+    provided = impl.make_batch
+
+    def counting_make_batch(batch_size, generator):
+        drawn["sequences"] += batch_size
+        return provided(batch_size, generator)
+
+    impl.make_batch = counting_make_batch
+    try:
+        out = dict(impl.train_and_evaluate(seed=0))
+    finally:
+        impl.make_batch = provided
+    out["sequences_drawn"] = drawn["sequences"]
+    return out
 
 
 def test_learns_to_reverse_unseen_sequences(results):
@@ -53,5 +73,14 @@ def test_encoder_decoder_attention_discovers_the_alignment(results):
     )
 
 
-def test_trains_on_cpu_in_under_5_minutes(results):
-    assert results["seconds"] < 300, "took %.0f s" % results["seconds"]
+def test_trains_within_the_step_budget(results):
+    drawn = results["sequences_drawn"]
+    assert drawn > 0, "train_and_evaluate must get its data from make_batch (the provided function in impl.py)"
+    assert drawn <= SEQUENCE_BUDGET, (
+        "drew %d sequences from make_batch; the budget is %d (1500 steps of 64, plus 500 to evaluate on)"
+        % (drawn, SEQUENCE_BUDGET)
+    )
+
+
+def test_run_does_not_hang(results):
+    assert results["seconds"] < HANG_GUARD_SECONDS, "took %.0f s; the reference takes about a minute" % results["seconds"]

@@ -93,7 +93,24 @@ final class Breakdown: NSObject, WKNavigationDelegate {
                      (paper.animations.isEmpty ? "" : ", the animations") +
                      (paper.exercises.isEmpty ? "" : ", and the exercises (without solutions)") +
                      (paper.sources == nil ? "" : ", and the sources") + ".")
+        if let standing = standing(paper) { lines += ["", "> " + standing] }
         return lines.joined(separator: "\n")
+    }
+
+    /// "Progress: 3 of 12 exercises passed. Quiz: 4 of 8 before, 7 of 8 after." Nil when there is nothing to say.
+    static func standing(_ paper: Paper) -> String? {
+        var parts: [String] = []
+        if !paper.exercises.isEmpty {
+            parts.append("\(paper.passedExercises) of \(paper.required.count) exercises passed.")
+        }
+        if let quiz = Quiz.load(in: paper.directory), let before = quiz.before {
+            if let after = quiz.latestAfter {
+                parts.append("Quiz: \(before.score) of \(before.total) before, \(after.score) of \(after.total) after.")
+            } else {
+                parts.append("Quiz: \(before.score) of \(before.total) before starting.")
+            }
+        }
+        return parts.isEmpty ? nil : "**Where you are:** " + parts.joined(separator: " ")
     }
 
     /// The concept graph's own "# Title: concept graph" line; the front page already has the title.
@@ -200,6 +217,17 @@ final class Breakdown: NSObject, WKNavigationDelegate {
         printing = true
         let html = DocumentPage.html(documents: Self.documents(for: paper, framed: Set(frames.keys)),
                                      title: paper.title, print: true, frames: frames)
+        if destination.pathExtension.lowercased() == "html" {
+            // A web page instead of a PDF: the same page, saved as it is. Its math and text styles load from
+            // the web when it is opened.
+            do {
+                try html.write(to: destination, atomically: true, encoding: .utf8)
+                finish(.success(destination))
+            } catch {
+                finish(.failure(error))
+            }
+            return
+        }
         do {
             try html.write(to: page, atomically: true, encoding: .utf8)
             webView.loadFileURL(page, allowingReadAccessTo: paper.directory)

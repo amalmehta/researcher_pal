@@ -87,6 +87,14 @@ open facts. Only confirmed claims go into the paper.
 
 1. Load `references/venues/<venue>.md` if it exists. For any other venue (or when the researcher gives a CFP link
    or template zip), build a profile with `references/venue_profile_template.md`.
+   **Read its header first**: `> **Rules for:** <venue> <year> · **Checked:** <date> · **Source:** <URL>` says
+   which cycle the rules are for and when someone last read them on the official page. If that date is more
+   than 180 days old, or the rules are for an earlier cycle than the one the researcher is submitting to, the
+   profile is only a starting point: re-read the official call before relying on any rule in it, and tell the
+   researcher which cycle and date the rules come from.
+   `python3 scripts/check_venues.py` lists the built-in profiles checked more than 60 days ago; with `--online`
+   it also reports when next year's call is already up at the profile's Source URL. A monthly workflow runs it
+   and opens an issue; it never edits a profile.
 2. **Always re-check the live rules**: fetch the current CFP, author guide and AI/LLM policy from the venue's
    own site, and download the official template. Profiles are dated snapshots, and rules change every
    cycle. If the current cycle's CFP isn't published yet, say so and use the latest official one,
@@ -95,7 +103,11 @@ open facts. Only confirmed claims go into the paper.
    with the probe from the profile template. Tectonic runs XeTeX, so check the log for `Font shape ... undefined`.
    Templates written for pdfLaTeX that load `times` need `\usepackage[T1]{fontenc}` in `main.tex` (never in the
    style file); without it, bold, italics and small caps silently fall back to other fonts.
-4. Write `<venue>/venue.md` for this cycle, and list every difference from the built-in profile at the top.
+4. Write `<venue>/venue.md` for this cycle. Start it with the same header line, carrying the cycle the rules
+   are really for, today's date, and the official page you read (if the new call isn't out, the cycle stays the
+   old one: never relabel last year's rules as this year's). Then list every difference from the built-in
+   profile. `check_paper.py` reads this header and warns when the rules are over 180 days old or the folder's
+   year (`neurips2027`) is later than the rules' cycle; when it does, redo this step before submitting.
 
 ## P3: Outline (then pause)
 

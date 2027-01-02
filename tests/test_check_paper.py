@@ -222,3 +222,149 @@ def test_regenerate_can_skip_comparing_figures(tmp_path):
     cp.check_regenerated(paper)
     status, detail = statuses()["figures and values match the data"]
     assert status == "FAIL" and "figures/loss.pdf" in detail
+
+
+# ---------------------------------------------------------------- venue rules know their age
+import datetime
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+HEADER = "> **Rules for:** %s · **Checked:** %s · **Source:** <%s>\n"
+NEURIPS_2026 = HEADER % ("NeurIPS 2026", "2026-09-15", "https://neurips.cc/Conferences/2026/CallForPapers")
+FRESH = "venue rules are current"
+
+
+def venue_folder(tmp_path, name, header):
+    paper = tmp_path / name
+    paper.mkdir()
+    if header is not None:
+        (paper / "venue.md").write_text("# Rules for this paper\n\n" + header + "\n## Differences\n- None.\n")
+    return paper
+
+
+def test_parse_venue_header_one_line():
+    header = cp.parse_venue_header("# NeurIPS 2026 (latest official cycle)\n\n" + NEURIPS_2026 + "> more\n")
+    assert header == {"rules_for": "NeurIPS 2026", "cycle_year": 2026, "checked": datetime.date(2026, 9, 15),
+                      "source": "https://neurips.cc/Conferences/2026/CallForPapers"}
+
+
+def test_parse_venue_header_separate_lines_and_markdown_link():
+    header = cp.parse_venue_header("> **Rules for:** Journal of Examples, 2025–2026 volume\n"
+                                   "> **Checked:** 2026-01-02 (by hand)\n"
+                                   "> **Source:** [Author guide](https://example.org/guide).\n")
+    assert header["rules_for"] == "Journal of Examples, 2025–2026 volume"
+    assert header["cycle_year"] == 2026, "the last year in the field is the cycle"
+    assert header["checked"] == datetime.date(2026, 1, 2)
+    assert header["source"] == "https://example.org/guide"
+
+
+def test_parse_venue_header_never_guesses_missing_or_bad_fields():
+    header = cp.parse_venue_header("> **Cycle:** ICLR 2027 · **Last checked:** 2026-09-15\n")
+    assert header == {"rules_for": None, "cycle_year": None, "checked": None, "source": None}
+    bad = cp.parse_venue_header(HEADER % ("ICLR", "2026-13-40", "see the website"))
+    assert bad["rules_for"] == "ICLR" and bad["cycle_year"] is None
+    assert bad["checked"] is None and bad["source"] is None
+
+
+def test_folder_year():
+    assert cp.folder_year(Path("paper/toy/neurips2027")) == 2027
+    assert cp.folder_year(Path("paper/toy/icml-2026")) == 2026
+    assert cp.folder_year(Path("paper/toy/journal")) is None
+
+
+def test_freshness_passes_inside_180_days(tmp_path):
+    paper = venue_folder(tmp_path, "neurips2026", NEURIPS_2026)
+    cp.check_freshness(paper, today=datetime.date(2026, 12, 31))
+    status, detail = statuses()[FRESH]
+    assert status == "PASS" and "107 days ago" in detail and "NeurIPS 2026" in detail
+
+
+def test_freshness_boundary_is_more_than_180_days(tmp_path):
+    paper = venue_folder(tmp_path, "neurips2026", NEURIPS_2026)
+    cp.check_freshness(paper, today=datetime.date(2026, 9, 15) + datetime.timedelta(days=180))
+    assert statuses()[FRESH][0] == "PASS"
+    cp.RESULTS.clear()
+    cp.check_freshness(paper, today=datetime.date(2026, 9, 15) + datetime.timedelta(days=181))
+    status, detail = statuses()[FRESH]
+    assert status == "WARN", "stale rules warn; they never fail the paper"
+    assert "181 days ago" in detail and "2026-09-15" in detail
+    assert "re-read https://neurips.cc/Conferences/2026/CallForPapers" in detail
+
+
+def test_freshness_warns_when_the_folder_is_for_a_later_cycle(tmp_path):
+    paper = venue_folder(tmp_path, "neurips2027", NEURIPS_2026)
+    cp.check_freshness(paper, today=datetime.date(2026, 9, 20))
+    status, detail = statuses()[FRESH]
+    assert status == "WARN"
+    assert "neurips2027 is for 2027 but the rules are for NeurIPS 2026" in detail
+    assert "https://neurips.cc/Conferences/2026/CallForPapers" in detail
+    assert "days ago" not in detail, "checked five days ago: only the cycle is the problem"
+
+
+def test_freshness_reports_both_problems_and_an_earlier_folder_is_fine(tmp_path):
+    paper = venue_folder(tmp_path, "neurips2027", NEURIPS_2026)
+    cp.check_freshness(paper, today=datetime.date(2027, 6, 1))
+    status, detail = statuses()[FRESH]
+    assert status == "WARN" and "days ago" in detail and "is for 2027" in detail
+    cp.RESULTS.clear()
+    older = venue_folder(tmp_path, "neurips2025", NEURIPS_2026)
+    cp.check_freshness(older, today=datetime.date(2026, 9, 20))
+    assert statuses()[FRESH][0] == "PASS"
+
+
+def test_freshness_warns_without_a_header_or_a_file(tmp_path):
+    cp.check_freshness(venue_folder(tmp_path, "iclr2027", "> Re-verified on **2026-09-15**.\n"),
+                       today=datetime.date(2026, 9, 20))
+    status, detail = statuses()[FRESH]
+    assert status == "WARN" and "**Rules for:**" in detail and "**Checked:**" in detail
+    cp.RESULTS.clear()
+    cp.check_freshness(venue_folder(tmp_path, "icml2027", None), today=datetime.date(2026, 9, 20))
+    status, detail = statuses()[FRESH]
+    assert status == "WARN" and "venue.md not found" in detail
+
+
+def test_freshness_warns_on_a_checked_date_in_the_future(tmp_path):
+    paper = venue_folder(tmp_path, "neurips2026", NEURIPS_2026)
+    cp.check_freshness(paper, today=datetime.date(2026, 9, 1))
+    status, detail = statuses()[FRESH]
+    assert status == "WARN" and "after today" in detail
+
+
+def test_freshness_can_read_a_profile_instead_of_venue_md(tmp_path):
+    paper = venue_folder(tmp_path, "icml2027", None)
+    profile = REPO / "skills/paper-writer/references/venues/icml.md"
+    cp.check_freshness(paper, today=datetime.date(2026, 12, 31), venue_file=profile)
+    status, detail = statuses()[FRESH]
+    assert status == "PASS" and "ICML 2027" in detail
+
+
+def test_freshness_never_fails(tmp_path):
+    for name, header, today in [("neurips2029", NEURIPS_2026, datetime.date(2030, 1, 1)),
+                                ("x", "", datetime.date(2030, 1, 1)), ("y", None, datetime.date(2030, 1, 1))]:
+        cp.check_freshness(venue_folder(tmp_path, name, header), today=today)
+    assert [s for s, _, _ in cp.RESULTS] == ["WARN", "WARN", "WARN"]
+
+
+@pytest.mark.parametrize("profile", ["neurips", "icml", "iclr"])
+def test_every_built_in_profile_has_a_complete_header(profile):
+    text = (REPO / "skills/paper-writer/references/venues" / (profile + ".md")).read_text()
+    header = cp.parse_venue_header(text)
+    assert header["rules_for"] and header["cycle_year"] and header["checked"] and header["source"]
+    assert profile + ".cc/" in header["source"], "the source is the venue's own site"
+    assert str(header["cycle_year"]) in text.splitlines()[0], "the title names the same cycle as the header"
+
+
+@pytest.mark.parametrize("folder", ["neurips2026", "iclr2027"])
+def test_example_papers_carry_the_header_and_match_their_folder(folder):
+    paper = REPO / "examples/paper-toy-transformer-ablation/paper" / folder
+    header = cp.parse_venue_header((paper / "venue.md").read_text())
+    assert header["checked"] and header["source"]
+    assert header["cycle_year"] == cp.folder_year(paper)
+    cp.check_freshness(paper, today=header["checked"] + datetime.timedelta(days=30))
+    assert statuses()[FRESH][0] == "PASS"
+
+
+def test_parse_date_argument():
+    assert cp.parse_date("2026-12-31") == datetime.date(2026, 12, 31)
+    with pytest.raises(Exception):
+        cp.parse_date("31/12/2026")

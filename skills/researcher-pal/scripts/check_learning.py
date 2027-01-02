@@ -5,19 +5,42 @@
     python3 check_learning.py papers/<slug> --python python3.9
     python3 check_learning.py papers/<slug> --no-tests       # skip running the exercises' tests
     python3 check_learning.py papers/<slug> --no-run         # skip the tests and the animations
+    python3 check_learning.py papers/<slug> --require-verification   # unverified equations FAIL instead of WARN
+    python3 check_learning.py papers/<slug> --missing [--json]       # only list the newer parts an older paper lacks
 
 Checks, with no browser needed:
   concept graph  the Mermaid map follows the template's rules (quoted labels, no reserved IDs, defined classes
                  and nodes, balanced subgraphs); every node has an entry and every entry a node; every entry
                  cites the paper and has a valid kind; 🎬 nodes and animation links agree; every link and
-                 anchor resolves; the coverage table exists
+                 anchor resolves; the coverage table exists. WARN: no `> **Field:**` line, no `## Notation`
+  equations      if verification.md exists (verify_equations.py), every equation that needs one has a
+                 page-check verdict and the table matches the concept graph; without the file, a WARN
   animations     each page loads the shared player, loads no scripts but KaTeX, and, run headless with node
                  or macOS's JavaScriptCore, draws every step without an error, never writes NaN/undefined
-                 into the drawing, changes between steps, and changes when each slider moves
+                 into the drawing, changes between steps, and changes when each slider moves; every
+                 predict-then-reveal question is well formed
   exercises      each has a README and either a coded stub + tests + reference solution or a worked problem
                  + reference solution; no solution text leaks into the learner's files; run one exercise at
                  a time, every stub fails its tests (not by crashing) and every solution passes, within the
-                 time limits (1 minute; 5 for the final exercise)
+                 time limits (1 minute; 5 for the final exercise). WARN: the final exercise's README has no
+                 `## Compared with the paper`
+  stretch        the stretch exercise is the one whose README title ends with `(stretch, optional)`. It follows
+                 every rule above, says `**Why this one is harder:**`, and no other exercise loads it. It is
+                 counted apart from the ordinary exercises, in the report and in progress.json's summary.
+                 WARN: no stretch exercise, more than one, or one that isn't the last folder
+  progress       if progress.json exists: how many ordinary exercises are passed, and the stretch one apart
+  quiz           if quiz/questions.json exists: 8-12 questions with unique ids, each tied to a concept in the
+                 graph, citing the paper, with exactly 4 options; every question has an answer in
+                 .solutions/quiz.json; no option position holds more than half the answers; no answer leaks
+                 into the learner's files. WARN: no quiz
+  review         if review/questions.json exists: {"questions": [{"topic", "question", "answer"}]}, no empty
+                 strings, every topic a concept ID of this paper (the knowledge graph's topic ID), one question
+                 per topic. WARN: no file, or a concept the paper teaches has no question
+  open questions WARN if there is neither ideas/open_questions.md nor ideas/ideas.md
+
+--missing runs none of the checks. It prints which of the newer parts the folder lacks, as
+{"missing": [...]} with --json, from: "quiz", "open_questions", "verification", "fields",
+"review_questions", "stretch". Exit code 0 (2 if there is no concept graph to work from).
 
 Prints a Markdown report. Exit code 1 if any check FAILs. Standard library only.
 """
@@ -32,10 +55,14 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import verify_equations  # noqa: E402  (lives beside this file)
+
 RESULTS = []  # (status, check, detail)
 CITATION = re.compile(r"§|¶|\bEqs?\.|\bEquations?\b|\bFig(ure|s?\.)|\bTables?\b|\bSec(tion|\.)|\bAppendix\b|\bApp\.|"
                       r"\bAlg(orithm|\.)|\bTheorem\b|\bLemma\b|\bProposition\b|\bDefinition\b|\bCorollary\b|"
                       r"\bp\.\s*\d|\bpages?\s+\d|\bE\d+\b|\(\d+\)")
+FIELD_LINE = re.compile(r"^>\s*\*\*Field:\*\*\s*\S", flags=re.M)
 KINDS = {"prerequisite", "core", "novel"}
 CLASS_FOR_KIND = {"prerequisite": "prereq", "core": "core", "novel": "novel"}
 RESERVED_IDS = {"end", "graph", "subgraph", "style", "class", "click", "flowchart", "classdef", "linkstyle"}
@@ -189,10 +216,16 @@ def check_concept_graph(paper):
     missing = [name for name in ("Map", "Coverage", "Concepts") if not any(name in k for k in secs)]
     record("FAIL" if missing else "PASS", "concept graph sections",
            "missing: " + ", ".join("## " + m for m in missing) if missing else "Map, Coverage and Concepts present")
+    # Newer parts of the template: a warning, so papers analyzed before they existed still pass.
+    if not FIELD_LINE.search(prose):
+        record("WARN", "field", "no `> **Field:** <broad field>` line in the header (the knowledge graph groups topics by it)")
+    if not any(k.startswith("## Notation") for k in secs):
+        record("WARN", "notation section", "no `## Notation` section after Coverage: list every symbol the paper uses with "
+                                           "more than one meaning or against standard usage (\"none found\" is a valid entry)")
 
     if len(blocks) != 1:
         record("FAIL", "Mermaid map", "expected one ```mermaid block, found %d" % len(blocks))
-        return {"animated_nodes": set(), "text": text}
+        return {"text": text}
     problems, nodes, _ = lint_mermaid(blocks[0])
     record("FAIL" if problems else "PASS", "Mermaid map follows the template's rules",
            summarize(problems) or "%d nodes, all labels quoted, classes defined, subgraphs balanced" % len(nodes))
@@ -260,7 +293,26 @@ def check_concept_graph(paper):
     rows = [l for l in coverage.splitlines() if l.startswith("|") and not re.match(r"\|\s*-", l)][1:]
     record("FAIL" if not rows else "PASS", "coverage table", "%d paper items mapped to concepts" % len(rows) if rows
            else "no coverage table: list every section, equation, figure and table with its concept(s)")
-    return {"text": text, "linked_animations": set(re.findall(r"\(animations/([^)#]+\.html)\)", prose))}
+    return {"text": text, "ids": set(ids), "order": ids,
+            "known": {cid for cid in ids if cid in nodes and nodes[cid][1] == "known"},
+            "linked_animations": set(re.findall(r"\(animations/([^)#]+\.html)\)", prose))}
+
+
+# ---------------------------------------------------------------- equations
+def check_verification(paper, required):
+    """The second pass: was every equation re-read against the page? (verify_equations.py writes the table.)"""
+    if not (paper / "verification.md").exists():
+        record("FAIL" if required else "WARN", "equations verified",
+               "equations not verified against the page: no verification.md (run verify_equations.py, then fill the "
+               "Page check column from the page images or the LaTeX source)")
+        return
+    errors, warnings, summary = verify_equations.check(paper)
+    if errors:
+        record("FAIL", "equations verified", summarize(errors, 4))
+    else:
+        record("PASS", "equations verified", summary)
+    if warnings:
+        record("WARN", "equations only partly verified", summarize(warnings, 4))
 
 
 # ---------------------------------------------------------------- animations
@@ -326,8 +378,8 @@ def check_animations(paper, run, linked):
         status = "FAIL" if errors else "WARN" if warnings else "PASS"
         note = (" (no paper value, so no reset button: %s)" % ", ".join(info["unpinned"])) if info.get("unpinned") else ""
         record(status, "animation " + page.name, summarize(errors + warnings, 4) or
-               "%d steps and %d sliders: every frame draws, steps differ, every slider changes the picture%s"
-               % (info["steps"], info["sliders"], note))
+               "%d steps, %d sliders and %d prediction%s: every frame draws, steps differ, every slider changes the picture%s"
+               % (info["steps"], info["sliders"], info.get("predictions", 0), "" if info.get("predictions", 0) == 1 else "s", note))
 
 
 # ---------------------------------------------------------------- exercises
@@ -357,12 +409,58 @@ def run_exercise(python, root, name, timeout):
     return code, time.time() - started
 
 
+STRETCH_TITLE = re.compile(r"^#\s+\S.*\(stretch, optional\)\s*$")
+STRETCH_WHY = re.compile(r"^\*\*Why this one is harder:\*\*[ \t]*\S", flags=re.M)
+
+
+def exercise_dirs(paper):
+    folder = paper / "exercises"
+    if not folder.is_dir():
+        return []
+    return sorted(d for d in folder.iterdir() if d.is_dir() and re.match(r"\d\d_", d.name))
+
+
+def is_stretch(exercise):
+    """The stretch exercise is marked in one place: its README's title (the first `# ` line) ends with
+    `(stretch, optional)`."""
+    readme = exercise / "README.md"
+    if not readme.exists():
+        return False
+    title = next((line for line in strip_code(readme.read_text()).splitlines() if line.startswith("# ")), "")
+    return bool(STRETCH_TITLE.match(title))
+
+
+def check_progress(paper, ordinary, stretch):
+    """progress.json counts the ordinary exercises; a stretch exercise is reported beside the count, never in it."""
+    path = paper / "progress.json"
+    if not path.exists():
+        return
+    try:
+        data = json.loads(path.read_text())
+        exercises = data.get("exercises") if isinstance(data, dict) else None
+    except ValueError as exc:
+        record("WARN", "progress", "progress.json isn't valid JSON: %s" % exc)
+        return
+    if not isinstance(exercises, dict):
+        record("WARN", "progress", 'progress.json should be {"exercises": {"<NN_name>": {"status": ...}}}')
+        return
+
+    def status(d):
+        entry = exercises.get(d.name)
+        return entry.get("status") if isinstance(entry, dict) and isinstance(entry.get("status"), str) else "not started"
+
+    detail = "%d of %d exercises passed" % (sum(status(d) == "passed" for d in ordinary), len(ordinary))
+    if stretch:
+        detail += "; stretch (optional, not counted): " + ", ".join("%s %s" % (d.name, status(d)) for d in stretch)
+    record("PASS", "progress", detail)
+
+
 def check_exercises(paper, run, python, graph_text):
     folder = paper / "exercises"
     if not folder.is_dir():
         record("WARN", "exercises", "no exercises/ yet (written at step 6)")
         return
-    dirs = sorted(d for d in folder.iterdir() if d.is_dir() and re.match(r"\d\d_", d.name))
+    dirs = exercise_dirs(paper)
     if not dirs:
         record("WARN", "exercises", "exercises/ has no NN_<concept> folders")
         return
@@ -410,13 +508,47 @@ def check_exercises(paper, run, python, graph_text):
             problems.append("%s is neither a coded exercise (impl.py) nor a worked problem (answer.md)" % d.name)
         if graph_text is not None and d.name not in graph_text:
             problems.append("%s isn't referenced from any concept's **Exercise:** line" % d.name)
+    # The stretch exercise: optional for the learner, so nothing may build on it, and it is counted apart.
+    stretch = [d for d in dirs if is_stretch(d)]
+    ordinary = [d for d in dirs if d not in stretch]
+    for d in stretch:
+        if not STRETCH_WHY.search(strip_code((d / "README.md").read_text())):
+            problems.append("%s is a stretch exercise but its README has no `**Why this one is harder:**` line" % d.name)
+        users = sorted(other.name for other in dirs if other != d and any(
+            d.name in source.read_text() for source in sorted(other.glob("*.py"))))
+        if users:
+            problems.append("%s is optional, but %s loads it (nothing may build on a stretch exercise)"
+                            % (d.name, ", ".join(users)))
+    count = "%d exercises (%d coded)" % (len(ordinary), sum(d.name in coded for d in ordinary))
+    if stretch:
+        count += " and %d stretch exercise%s (%s)" % (len(stretch), "" if len(stretch) == 1 else "s",
+                                                     ", ".join(d.name for d in stretch))
     record("FAIL" if problems else "PASS", "exercise files", summarize(problems) or
-           "%d exercises (%d coded), each with a README and a reference solution" % (len(dirs), len(coded)))
+           count + ", each with a README and a reference solution")
     record("FAIL" if leaks else "PASS", "solutions stay hidden", summarize(leaks) or "no solution text in the learner's files")
+    if not stretch:
+        record("WARN", "stretch exercise", "no stretch exercise: one optional, clearly harder exercise whose README title "
+                                           "ends with `(stretch, optional)` and says `**Why this one is harder:**`")
+    elif len(stretch) > 1:
+        record("WARN", "stretch exercise", "%d stretch exercises (%s): the skill writes one per paper"
+               % (len(stretch), ", ".join(d.name for d in stretch)))
+    elif stretch[0] != dirs[-1]:
+        record("WARN", "stretch exercise", "%s should be the last folder, numbered after the final exercise, so the "
+                                           "ordinary exercises read straight through" % stretch[0].name)
+    check_progress(paper, ordinary, stretch)
+    finals = [d for d in ordinary if "final" in d.name]
+    if finals and finals[-1] == ordinary[-1]:
+        readme = finals[-1] / "README.md"
+        if readme.exists() and not re.search(r"^## Compared with the paper\s*$", readme.read_text(), flags=re.M):
+            record("WARN", "final exercise is tied to the paper",
+                   "%s/README.md has no `## Compared with the paper` section (the claim and where it is, the paper's value, "
+                   "the reference solution's value at toy scale, the test's tolerance, what differs and why that's fine)"
+                   % finals[-1].name)
     if not run or not coded:
         return
 
     # One exercise at a time: a stub that passes is caught even when the others fail.
+    stretch_names = {d.name for d in stretch}
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         stubs, solved = Path(tmp) / "stubs", Path(tmp) / "solved"
@@ -428,7 +560,7 @@ def check_exercises(paper, run, python, graph_text):
             if solution.exists():
                 shutil.copy(solution, solved / name / "impl.py")
         for name in coded:
-            limit = 300 if "final" in name else 60
+            limit = 300 if "final" in name and name not in stretch_names else 60
             stub_code, _ = run_exercise(python, stubs, name, timeout=max(120, 2 * limit))
             solved_code, seconds = run_exercise(python, solved, name, timeout=max(600, 2 * limit))
             results.append((name, stub_code, solved_code, seconds, limit))
@@ -446,9 +578,259 @@ def check_exercises(paper, run, python, graph_text):
         elif seconds > limit:
             slow.append("%s takes %.0fs (limit %ds)" % (name, seconds, limit))
     record("FAIL" if bad else "PASS", "stubs fail, solutions pass", summarize(bad) or
-           "%d coded exercises, checked one at a time" % len(results))
+           "%d coded exercises, checked one at a time%s" % (len(results), " (the stretch exercise included)"
+                                                            if stretch_names & set(coded) else ""))
     if slow:
         record("WARN", "exercise run time", summarize(slow) + " (on a busy machine, re-run before trusting this)")
+
+
+# ---------------------------------------------------------------- quiz
+ANSWER_KEYS = {"correct", "answer", "answers", "why", "explanation", "solution"}
+
+
+def keys_in(value):
+    """Every dict key anywhere inside a parsed JSON value."""
+    if isinstance(value, dict):
+        return set(value) | set().union(*[keys_in(v) for v in value.values()]) if value else set()
+    if isinstance(value, list):
+        return set().union(*[keys_in(v) for v in value]) if value else set()
+    return set()
+
+
+def squash(text):
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def check_quiz(paper, concept_ids):
+    path = paper / "quiz" / "questions.json"
+    if not path.exists():
+        record("WARN", "quiz", "no quiz/questions.json (the before-and-after quiz, written after the exercises)")
+        return
+    text = lambda v: isinstance(v, str) and v.strip() != ""  # noqa: E731
+    try:
+        data = json.loads(path.read_text())
+    except ValueError as exc:
+        record("FAIL", "quiz questions", "quiz/questions.json isn't valid JSON: %s" % exc)
+        return
+    questions = data.get("questions") if isinstance(data, dict) else None
+    if not isinstance(questions, list):
+        record("FAIL", "quiz questions", 'quiz/questions.json should be {"paper": "...", "questions": [...]}')
+        return
+    problems = []
+    if not text(data.get("paper")):
+        problems.append('"paper" (the title) is missing')
+    if not 8 <= len(questions) <= 12:
+        problems.append("%d questions (write 8-12)" % len(questions))
+    ids = []
+    for number, q in enumerate(questions, 1):
+        if not isinstance(q, dict):
+            problems.append("question %d isn't an object" % number)
+            continue
+        name = q.get("id") if text(q.get("id")) else "question %d" % number
+        if not text(q.get("id")):
+            problems.append("%s has no id" % name)
+        else:
+            ids.append(q["id"])
+        if not text(q.get("question")):
+            problems.append("%s has no question text" % name)
+        options = q.get("options")
+        if not isinstance(options, list) or len(options) != 4 or not all(text(o) for o in options):
+            problems.append("%s needs exactly 4 options, each with text" % name)
+        elif len({squash(o) for o in options}) != 4:
+            problems.append("%s has two identical options" % name)
+        if not text(q.get("concept")):
+            problems.append("%s isn't tied to a concept" % name)
+        elif concept_ids is not None and q["concept"] not in concept_ids:
+            problems.append("%s: concept `%s` isn't in the concept graph" % (name, q["concept"]))
+        if not text(q.get("source")) or not CITATION.search(q["source"]):
+            problems.append("%s: \"source\" should cite the paper (a section, equation, figure or table)" % name)
+    duplicates = sorted({i for i in ids if ids.count(i) > 1})
+    if duplicates:
+        problems.append("duplicate ids: " + ", ".join(duplicates))
+    record("FAIL" if problems else "PASS", "quiz questions", summarize(problems) or
+           "%d questions, each with 4 options, a concept from the graph and a citation" % len(questions))
+
+    answers_path = paper / ".solutions" / "quiz.json"
+    problems, leaks = [], []
+    answers = {}
+    if not answers_path.exists():
+        problems.append("no answers at .solutions/quiz.json")
+    else:
+        try:
+            loaded = json.loads(answers_path.read_text())
+            answers = loaded.get("answers") if isinstance(loaded, dict) else None
+        except ValueError as exc:
+            answers = None
+            problems.append(".solutions/quiz.json isn't valid JSON: %s" % exc)
+        if not isinstance(answers, dict):
+            if not problems:
+                problems.append('.solutions/quiz.json should be {"answers": {"q01": {"correct": 0, "why": "..."}}}')
+            answers = {}
+    if answers:
+        for qid in ids:
+            answer = answers.get(qid)
+            if not isinstance(answer, dict):
+                problems.append("%s has no answer" % qid)
+                continue
+            correct = answer.get("correct")
+            if isinstance(correct, bool) or not isinstance(correct, int) or not 0 <= correct <= 3:
+                problems.append("%s: \"correct\" must be 0, 1, 2 or 3" % qid)
+            if not text(answer.get("why")):
+                problems.append("%s: \"why\" is empty (one or two sentences, citing the paper)" % qid)
+        extra = sorted(set(answers) - set(ids))
+        if extra:
+            problems.append("answers for questions that don't exist: " + ", ".join(extra))
+        used = [answers[q]["correct"] for q in ids if isinstance(answers.get(q), dict)
+                and isinstance(answers[q].get("correct"), int) and not isinstance(answers[q].get("correct"), bool)]
+        for index in sorted(set(used)):
+            if used.count(index) * 2 > len(used):
+                problems.append("option %d is the right answer to %d of %d questions: spread the correct answers "
+                                "across positions, or position becomes the tell" % (index + 1, used.count(index), len(used)))
+    record("FAIL" if problems else "PASS", "quiz answers", summarize(problems) or
+           "every question has an answer and a reason; no position holds more than half of them")
+
+    # The learner's side of the quiz must not give the answers away.
+    leaked_keys = sorted(keys_in(data) & ANSWER_KEYS)
+    if leaked_keys:
+        leaks.append("quiz/questions.json has answer fields: " + ", ".join(leaked_keys))
+    learner_text = squash(path.read_text())
+    for answer in answers.values():
+        if not isinstance(answer, dict) or not text(answer.get("why")):
+            continue
+        # As plain text, and as it would sit inside a JSON string (escaped quotes and backslashes).
+        forms = {squash(answer["why"]), squash(json.dumps(answer["why"])[1:-1]),
+                 squash(json.dumps(answer["why"], ensure_ascii=False)[1:-1])}
+        if any(len(form) >= 20 and form in learner_text for form in forms):
+            leaks.append("an answer's explanation appears in quiz/questions.json")
+            break
+    for other in sorted((paper / "quiz").iterdir()):
+        # results.json is the Mac app's record of the learner's attempts, not something the skill writes.
+        if other.name in ("questions.json", "results.json") or not other.is_file():
+            continue
+        try:
+            body = other.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+        if re.search(r'"(correct|answers|why)"\s*:', body):
+            leaks.append("quiz/%s holds answers (they belong in .solutions/quiz.json only)" % other.name)
+    record("FAIL" if leaks else "PASS", "quiz answers stay hidden", summarize(leaks) or "no answers in the learner's files")
+
+
+# ---------------------------------------------------------------- review questions
+def check_review(paper, graph):
+    """review/questions.json: one recall question per topic, so spaced review can ask before it shows the entry.
+    A topic's ID is its concept ID in this paper's concept graph, which is what knowledge_graph.py uses."""
+    path = paper / "review" / "questions.json"
+    if not path.exists():
+        record("WARN", "review questions", "no review/questions.json (one short recall question per concept, written "
+                                           "with the quiz; without it spaced review can only show the entry)")
+        return
+    try:
+        data = json.loads(path.read_text())
+    except ValueError as exc:
+        record("FAIL", "review questions", "review/questions.json isn't valid JSON: %s" % exc)
+        return
+    questions = data.get("questions") if isinstance(data, dict) else None
+    if not isinstance(questions, list):
+        record("FAIL", "review questions",
+               'review/questions.json should be {"questions": [{"topic": "...", "question": "...", "answer": "..."}]}')
+        return
+    concept_ids = graph.get("ids") if graph else None
+    problems, topics = [], []
+    for number, q in enumerate(questions, 1):
+        if not isinstance(q, dict):
+            problems.append("question %d isn't an object" % number)
+            continue
+        empty = [key for key in ("topic", "question", "answer") if not isinstance(q.get(key), str) or not q[key].strip()]
+        name = "question %d" % number if "topic" in empty else "`%s`" % q["topic"]
+        if empty:
+            problems.append("%s: missing or empty %s" % (name, ", ".join('"%s"' % key for key in empty)))
+        if "topic" in empty:
+            continue
+        topics.append(q["topic"])
+        if concept_ids is not None and q["topic"] not in concept_ids:
+            problems.append("topic `%s` isn't a concept ID in the concept graph" % q["topic"])
+    duplicates = sorted({t for t in topics if topics.count(t) > 1})
+    if duplicates:
+        problems.append("more than one question for: %s (one per topic)" % ", ".join(duplicates))
+    record("FAIL" if problems else "PASS", "review questions", summarize(problems) or
+           "%d questions, each with an answer, one per topic, every topic a concept in the graph" % len(questions))
+    if concept_ids is not None:
+        # A concept drawn as already known is taught, and asked about, by the paper it came from.
+        unasked = [cid for cid in graph.get("order", sorted(concept_ids))
+                   if cid not in topics and cid not in graph.get("known", ())]
+        if unasked:
+            record("WARN", "review questions cover the topics", "no question for: " + ", ".join(unasked))
+
+
+# ---------------------------------------------------------------- what an older paper lacks
+MISSING_PARTS = [
+    ("quiz", "the before-and-after quiz (quiz/questions.json and .solutions/quiz.json)"),
+    ("open_questions", "ideas/open_questions.md, three open questions the paper raises (and no ideas/ideas.md either)"),
+    ("verification", "verification.md, every equation re-checked against the page"),
+    ("fields", "the `> **Field:**` line in concept_graph.md's header (without it the knowledge graph files "
+               "this paper's topics under Unsorted)"),
+    ("review_questions", "review/questions.json, one recall question per topic"),
+    ("stretch", "a stretch exercise (README title ending `(stretch, optional)`)"),
+]
+
+
+def missing_parts(paper):
+    """Keys of MISSING_PARTS that this folder lacks, in that order. Looks only at what exists; checks nothing."""
+    graph = paper / "concept_graph.md"
+    dirs = exercise_dirs(paper)
+    absent = {
+        "quiz": not (paper / "quiz" / "questions.json").exists() or not (paper / ".solutions" / "quiz.json").exists(),
+        # The full paper-ideas report stands in for its three-question preview, as in check_open_questions.
+        "open_questions": not (paper / "ideas" / "open_questions.md").exists()
+                          and not (paper / "ideas" / "ideas.md").exists(),
+        "verification": not (paper / "verification.md").exists(),
+        "fields": not FIELD_LINE.search(strip_code(graph.read_text())),
+        "review_questions": not (paper / "review" / "questions.json").exists(),
+        # Only a paper that has exercises can be missing its stretch one.
+        "stretch": bool(dirs) and not any(is_stretch(d) for d in dirs),
+    }
+    return [key for key, _ in MISSING_PARTS if absent[key]]
+
+
+def report_missing(paper, as_json):
+    if not (paper / "concept_graph.md").exists():
+        sys.stderr.write("no concept_graph.md in %s: this folder hasn't been analyzed, so there is nothing to bring "
+                         "up to date\n" % paper)
+        sys.exit(2)
+    missing = missing_parts(paper)
+    if as_json:
+        print(json.dumps({"missing": missing}))
+    elif not missing:
+        print("Nothing missing: %s has every part the skill writes today." % paper.name)
+    else:
+        what = dict(MISSING_PARTS)
+        print("Missing from %s:\n" % paper.name + "\n".join("- %s: %s" % (key, what[key]) for key in missing))
+    sys.exit(0)
+
+
+# ---------------------------------------------------------------- open questions
+def check_open_questions(paper):
+    preview, report = paper / "ideas" / "open_questions.md", paper / "ideas" / "ideas.md"
+    if not preview.exists():
+        if not report.exists():
+            record("WARN", "open questions", "no ideas/open_questions.md (three open questions the paper itself raises, "
+                                             "written after the final exercise) and no ideas/ideas.md")
+        return
+    body = strip_code(preview.read_text())
+    count = len(re.findall(r"^#{2,3} ", body, flags=re.M))
+    settles = len(re.findall(r"\*\*What would settle it:\*\*", body))
+    raised = [m for m in re.findall(r"\*\*Raised by:\*\*(.*)", body)]
+    problems = []
+    if count != 3 or settles != 3 or len(raised) != 3:
+        problems.append("expected exactly 3 questions, each a heading with **Raised by:** and **What would settle it:** "
+                        "(found %d headings, %d / %d of those lines)" % (count, len(raised), settles))
+    uncited = [str(n) for n, line in enumerate(raised, 1) if not CITATION.search(line)]
+    if uncited:
+        problems.append("**Raised by:** doesn't cite the paper in question " + ", ".join(uncited))
+    if "no literature" not in body.lower() and "not checked against" not in body.lower():
+        problems.append("say near the top that these come from the paper alone, with no literature check")
+    record("WARN" if problems else "PASS", "open questions", summarize(problems) or "3 questions, each citing what raises it")
 
 
 def main():
@@ -457,14 +839,29 @@ def main():
     parser.add_argument("--python", default=sys.executable, help="interpreter for the exercises' tests")
     parser.add_argument("--no-tests", action="store_true", help="don't run the exercises' tests")
     parser.add_argument("--no-run", action="store_true", help="don't run the tests or the animations")
+    parser.add_argument("--require-verification", action="store_true",
+                        help="FAIL (not WARN) when verification.md is missing: every equation must have been re-checked")
     parser.add_argument("--report", type=Path, help="also write the report here")
+    parser.add_argument("--missing", action="store_true",
+                        help="run no checks: list the newer parts this folder lacks (quiz, open_questions, verification, "
+                             "fields, review_questions, stretch) and exit 0")
+    parser.add_argument("--json", action="store_true", help='with --missing: print {"missing": [...]}')
     args = parser.parse_args()
     if not args.paper.is_dir():
         sys.exit("no such folder: %s" % args.paper)
+    if args.json and not args.missing:
+        parser.error("--json goes with --missing")
+    if args.missing:
+        report_missing(args.paper, args.json)
 
     graph = check_concept_graph(args.paper)
+    if graph:
+        check_verification(args.paper, args.require_verification)
     check_animations(args.paper, not args.no_run, graph["linked_animations"] if graph and "linked_animations" in graph else None)
     check_exercises(args.paper, not (args.no_run or args.no_tests), args.python, graph["text"] if graph else None)
+    check_quiz(args.paper, graph.get("ids") if graph else None)
+    check_review(args.paper, graph)
+    check_open_questions(args.paper)
 
     icon = {"PASS": "✅", "WARN": "⚠️", "FAIL": "❌"}
     report = "| | Check | Detail |\n|---|---|---|\n" + "\n".join(

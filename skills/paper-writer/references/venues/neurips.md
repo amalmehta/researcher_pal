@@ -1,8 +1,15 @@
 # NeurIPS 2026 (latest official cycle)
 
-> **Cycle:** NeurIPS 2026 rules (the 2026 deadlines have passed; the NeurIPS 2027 call wasn't published when checked).
-> · **Last checked:** 2026-09-15
-> **Sources:** [Call for papers](https://neurips.cc/Conferences/2026/CallForPapers) · [Main track handbook](https://neurips.cc/Conferences/2026/MainTrackHandbook) · [Paper checklist guidelines](https://neurips.cc/public/guides/PaperChecklist) · [Style files](https://media.neurips.cc/Conferences/NeurIPS2026/Formatting_Instructions_For_NeurIPS_2026.zip) · [Code submission policy](https://neurips.cc/public/guides/CodeSubmissionPolicy)
+> **Rules for:** NeurIPS 2026 · **Checked:** 2026-09-15 · **Source:** <https://neurips.cc/Conferences/2026/CallForPapers>
+>
+> **NeurIPS 2027: call not yet published.** Looked for on 2026-12-31: `neurips.cc/Conferences/2027/CallForPapers`
+> and `neurips.cc/Conferences/2027` both returned 404, the 2026 call's year menu stops at 2026, and a search of
+> neurips.cc and blog.neurips.cc found no 2027 call or dates. So the rules below are still the 2026 ones (their
+> deadlines have passed) and keep their real label and their real checked date: the only thing re-read on
+> 2026-12-31 was the 2026 call's deadline lines, which match the table below. For a 2027 submission, look for
+> <https://neurips.cc/Conferences/2027/CallForPapers> first and re-verify every rule here against it.
+>
+> **Other sources:** [Call for papers](https://neurips.cc/Conferences/2026/CallForPapers) · [Main track handbook](https://neurips.cc/Conferences/2026/MainTrackHandbook) · [Paper checklist guidelines](https://neurips.cc/public/guides/PaperChecklist) · [Style files](https://media.neurips.cc/Conferences/NeurIPS2026/Formatting_Instructions_For_NeurIPS_2026.zip) · [Code submission policy](https://neurips.cc/public/guides/CodeSubmissionPolicy)
 
 ## Deadlines (2026 cycle, for reference)
 | Item | Date |

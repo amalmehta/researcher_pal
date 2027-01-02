@@ -1,7 +1,15 @@
 # ICLR 2027
 
-> **Cycle:** ICLR 2027 · **Last checked:** 2026-09-15
-> **Sources:** [Call for papers](https://iclr.cc/Conferences/2027/CallForPapers) · [Author guidelines](https://iclr.cc/Conferences/2027/AuthorGuidelines) · [AI policy for authors](https://iclr.cc/Conferences/2027/AIPolicyForAuthors) · [Style files](https://media.iclr.cc/Conferences/ICLR2027/iclr-2027-style-files.zip) · [Submission policies blog post](https://blog.iclr.cc/2026/09/02/submission-policies-for-iclr-2027/)
+> **Rules for:** ICLR 2027 · **Checked:** 2026-12-31 · **Source:** <https://iclr.cc/Conferences/2027/CallForPapers>
+>
+> **What the 2026-12-31 check covered:** the call for papers, author guidelines and AI policy for authors were
+> re-read on iclr.cc; deadlines, page limits, exclusions, the anonymity rule, the statements and the quotas below
+> match them (two wording corrections are marked in place). The style zip and the blog post were not re-opened, so
+> the template and layout rows stand as checked on 2026-09-15. **The ICLR 2027 deadlines have passed** (decisions
+> were due Dec 16, 2026; camera-ready instructions are promised for mid-February 2027). **ICLR 2028:** call not yet
+> published (`iclr.cc/Conferences/2028/CallForPapers` returned 404 on 2026-12-31).
+>
+> **Other sources:** [Call for papers](https://iclr.cc/Conferences/2027/CallForPapers) · [Author guidelines](https://iclr.cc/Conferences/2027/AuthorGuidelines) · [AI policy for authors](https://iclr.cc/Conferences/2027/AIPolicyForAuthors) · [Style files](https://media.iclr.cc/Conferences/ICLR2027/iclr-2027-style-files.zip) · [Submission policies blog post](https://blog.iclr.cc/2026/09/02/submission-policies-for-iclr-2027/)
 >
 > Re-verify everything at P2. This is a snapshot.
 
@@ -43,12 +51,14 @@
 ## Required and recommended sections
 | Section | Status | Where | Counts toward the limit? |
 |---|---|---|---|
-| AI use statement | **required**, ≤ 1 page | unnumbered, end of main text before references | no |
+| AI use statement | **required** ("Required: AI use statement"). The 2026-09-15 check recorded a 1-page cap and the placement from the template; on 2026-12-31 neither the author guidelines nor the AI policy page states a length, so treat the cap as **unverified** and confirm it in the template | unnumbered, end of main text before references (template, 2026-09-15) | no |
 | Ethics statement | recommended (needed if there are ethics concerns), ≤ 1 page | end of main text before references | no |
 | Reproducibility statement | recommended, about a paragraph pointing to where the details are | end of main text before references | no |
 
 ## AI-use policy (summary; read the full policy at P2)
-- Disclosure is required in the paper **and** in the OpenReview submission form, and the two must match.
+- Disclosure is required in a mandatory section of the paper **and** in the submission form ("both in the paper's
+  text as well as in the paper submission form"). Keep the two consistent; the policy page as read on 2026-12-31
+  doesn't itself use the word "match".
 - *Required-disclosure* tasks include generating synthetic datasets, formulating claims or hypotheses, help with proofs,
   designing experiments, implementing methods, cleaning datasets and interpreting results.
 - *Recommended-disclosure* tasks include drafting parts of the paper, creating or modifying figures, editing for
@@ -66,6 +76,9 @@
 - Representation learning and deep learning audience; theory papers are welcome but should connect to practice.
 
 ## Other policies
-- At most 20 submissions per author. Authors with no prior major-venue publications are limited to one submission
-  without a qualified reciprocal reviewer among its authors.
-- A reciprocal reviewing requirement applies (see the blog post).
+- "No author may appear as a co-author on more than 20 papers." "Each author may appear as a co-author on at most
+  one paper in which no author is an eligible reciprocal reviewer." Over-quota submissions still over quota at the
+  full-paper deadline are desk-rejected at random (author guidelines).
+- Reciprocal reviewing (author guidelines, read 2026-12-31): "All authors who are on 3 or more papers must serve as
+  a reviewer for at least 6 papers", and "all submissions must have at least one author who is registered to review
+  at least 3 papers."

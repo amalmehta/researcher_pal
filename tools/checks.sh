@@ -3,7 +3,7 @@
 # a green run there.
 #
 #   tools/checks.sh          # everything the installed tools allow
-#   tools/checks.sh --quick  # skip the paper compile and the PyTorch exercises
+#   tools/checks.sh --quick  # skip the paper compile, the PyTorch exercises and the Mac app
 #
 # PY overrides the interpreter (default python3.9 locally, python3 in CI).
 set -uo pipefail
@@ -35,6 +35,25 @@ if [ "$QUICK" != "--quick" ] && "$PY" -c "import torch" >/dev/null 2>&1; then
   step "Attention learning material" "$PY" $LEARN examples/attention-is-all-you-need --python "$PY"
 else
   step "Attention learning material (PyTorch exercises skipped)" "$PY" $LEARN examples/attention-is-all-you-need --no-tests
+fi
+
+step "example knowledge graph" "$PY" skills/researcher-pal/scripts/knowledge_graph.py check --graph examples/knowledge_graph.md
+
+# The deterministic base of a two-paper comparison, on the two examples (prints the shared and unshared topics).
+step "compare the two example papers" bash -c "'$PY' skills/researcher-pal/scripts/compare_papers.py \
+  examples/attention-is-all-you-need examples/barabasi-albert-scaling --json > /dev/null"
+
+# Venue profiles: offline only (ages from the headers). It reports old profiles and exits 0; it fails on a crash.
+step "venue profile headers" "$PY" skills/paper-writer/scripts/check_venues.py
+
+# The tutor evaluation's harness, without a model call (a real run costs money and is started by hand).
+step "tutor evaluation (dry run)" bash -c "'$PY' evals/tutor/run_tutor_eval.py --dry-run > /dev/null"
+
+# The Mac app: compile it and run its unit tests (stream parser, CLI options, slugs, citations, review schedule).
+if [ "$QUICK" != "--quick" ] && [ "$(uname)" = "Darwin" ] && command -v swift >/dev/null 2>&1; then
+  step "Mac app builds and its tests pass" bash -c "set -o pipefail; cd app && swift test 2>&1 | tail -4"
+else
+  echo ""; echo "=== Mac app: skipped (quick run, not macOS, or no Swift)"
 fi
 
 if [ "$QUICK" != "--quick" ]; then

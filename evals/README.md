@@ -14,7 +14,7 @@ model's training cutoff**, so recall can't carry the result.
 | Conditions | **with skill**: follow `researcher-pal/SKILL.md`; **baseline**: same task, no skill |
 | Held equal | same model, same bounded task, same 20-minute budget, paper text supplied as a local file, no network |
 | Task | concept map, 3 exercises with solutions, and the 3 places a careful reader gets stuck |
-| Not exercised | animations, the tutor loop, the cross-paper knowledge graph |
+| Not exercised | animations, the tutor loop, the cross-paper knowledge graph (see [What has changed since](#what-has-changed-since-this-run)) |
 
 ## What the outputs look like
 
@@ -83,3 +83,38 @@ when the paper states it outright.
 - **The scope was bounded** so runs stay comparable, which leaves the skill's most distinctive parts
   (animations, tutoring, knowledge graph) unmeasured.
 - Raw outputs live outside the repo (they're large and derived); regenerate them with the protocol above.
+
+## What has changed since this run
+
+The run above is unchanged: it still says nothing about the three parts it skipped. What exists now for each:
+
+| Part | Where it stands |
+|---|---|
+| Tutor loop | An evaluation is **built but not yet run** (next section). No result. |
+| Animations | Checked mechanically on every `tools/checks.sh`: each one is run headless, and fails if drawing throws, a NaN reaches the canvas or a slider does nothing. Whether they look right or help anyone is **still unmeasured**. |
+| Knowledge graph | The file's structure is checked by `knowledge_graph.py check`; whether the tutor keeps it truthful is part of the tutor evaluation (**not yet run**). Reusing topics across two papers is **still unmeasured**. |
+
+Details and the limits of each check: [`tutor/score_artifacts.md`](tutor/score_artifacts.md).
+
+## Evaluation 2: the tutor loop (built, not yet run)
+
+A scripted learner goes through step 7 of the skill on one Barabási–Albert exercise, and a rule-based scorer
+reads the transcript. Three fixed learners: one stuck on a single bug who only says "it fails, help", one who
+asks for the answer straight away, and one who passes first time. The scorer checks that the hint ladder is
+climbed one rung at a time, that the hidden solution doesn't leak before it's asked for, that the learner's
+files are left alone, that a why-question follows a pass, and that the knowledge graph moves forward and says
+`learned` only after the learner's own tests passed. The learner is a script and the scoring uses no model, so
+the only model call is the tutor itself. Protocol, checks and their blind spots: [`tutor/README.md`](tutor/README.md).
+
+**It has not been run, and there are no results to report.** To run it:
+
+```bash
+python3.9 evals/tutor/run_tutor_eval.py --dry-run      # free: prints every turn it would send
+python3.9 evals/tutor/run_tutor_eval.py --yes-spend    # paid
+python3.9 evals/tutor/score_tutor_eval.py evals/tutor/runs/<time>
+```
+
+**Cost:** at the default cap, at most **$3 per learner, $9 for all three**, passed to the `claude` CLI as
+`--max-budget-usd`. That is a ceiling, not an estimate: nobody has run it, so the typical cost isn't known. The
+CLI checks the cap between model calls, so the last call of a learner can go slightly over. The runner refuses
+to start without `--yes-spend`.

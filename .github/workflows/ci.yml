@@ -81,3 +81,14 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Attention example (concept graph, animations, and every stub fails / solution passes)
         run: python skills/researcher-pal/scripts/check_learning.py examples/attention-is-all-you-need --python python
+
+  app:
+    # The Mac app: it must compile, and its unit tests (the stream parser above all) must pass.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: app
+        run: |
+          swift --version
+          swift test

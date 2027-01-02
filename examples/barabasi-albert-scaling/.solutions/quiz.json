@@ -1,0 +1,40 @@
+{
+  "answers": {
+    "q01": {
+      "correct": 1,
+      "why": "¶9, Fig. 2B: without preferential attachment, $P(k)$ decays exponentially, $P(k) \\sim e^{-\\beta k}$. Growth alone gives older vertices more links, but nothing compounds the advantage."
+    },
+    "q02": {
+      "correct": 3,
+      "why": "¶9: model B shows power-law scaling at early times, but $P(k)$ is not stationary, and after $T \\simeq N^2$ time steps the system reaches a state in which all vertices are connected. Without growth there is no steady state."
+    },
+    "q03": {
+      "correct": 0,
+      "why": "¶10 (E6): $k_i(t) = m(t/t_i)^{0.5}$, so $k_A/k_B = (t_B/t_A)^{0.5} = \\sqrt{400/100} = 2$ at every later time. The ratio of arrival times enters under a square root, and the head start never fades."
+    },
+    "q04": {
+      "correct": 2,
+      "why": "¶10 (E7): $k_i(t) = m(t/t_i)^{0.5} < k$ exactly when $t_i > m^2 t/k^2$ (the inequality flips, because later arrivals have smaller degree). Vertices are added at equal time intervals, so $t_i$ is uniform and $P(t_i > m^2t/k^2) = 1 - m^2 t / k^2 (t + m_0)$."
+    },
+    "q05": {
+      "correct": 1,
+      "why": "¶10 (E8): $P(k) = 2m^2/k^3$. The exponent is 3 whatever $m$ is; $m$ appears only in the prefactor $2m^2$."
+    },
+    "q06": {
+      "correct": 3,
+      "why": "¶6–¶7: the paper names two generic aspects of real networks missing from these models. They assume a fixed number of vertices (no growth), and the probability that two vertices are connected is random and uniform (no preferential connectivity). ¶5: both give degree distributions peaked around a typical value."
+    },
+    "q07": {
+      "correct": 0,
+      "why": "¶10 (E9): the exponent can be changed by altering the model, e.g. if a fraction $p$ of the links is directed, $\\gamma(p) = 3 - p$ (from simulations). For nonlinear attachment $\\Pi(k) \\sim k^\\alpha$ the paper reports scaling only at $\\alpha = 1$, so $\\alpha$ is not a dial for $\\gamma$; and $m$ doesn't change the exponent at all."
+    },
+    "q08": {
+      "correct": 2,
+      "why": "¶8, Fig. 2A: the model evolves into a scale-invariant state in which $P(k)$ is independent of time and therefore of system size (the curves for $t = 150{,}000$ and $200{,}000$ coincide), even though the network keeps growing and every vertex's degree keeps rising."
+    },
+    "q09": {
+      "correct": 1,
+      "why": "¶8 (E4): $\\Pi(k_i) = k_i / \\sum_j k_j = 4 / (1 + 1 + 2 + 4) = 1/2$. The rule is proportional, not winner-takes-all, and 1/4 would be uniform attachment (model A)."
+    }
+  }
+}
